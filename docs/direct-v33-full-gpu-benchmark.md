@@ -58,3 +58,37 @@ invocation including initialization and artifact serialization. Export and
 independent outer verification are outside that timer. A failed verification
 produces no accepted result for that profile. The harness does not broadcast or
 change any release settings.
+
+## Classical security of the measured profiles
+
+The GPU benchmark measures honest proving. On Airbender `f5592ffb`, Compact64's 64 outer queries split as 19, 17, 12, 9 and 7. The older V33 wrapper used 37, split as 11, 10, 7, 5 and 4. The value 30 in the older wrapper is the proof-of-work setting in bits on its last three query stages.
+
+| Outer WHIR profile | Total queries | Merkle digest | Weakest query check | Batching | Weakest fold |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compact64, 2²¹ rows, pack eight | 64 | 32 bytes | 101 bits | 97 bits | 80 bits |
+| Compact64, 2²² rows, pack four | 64 | 32 bytes | 101 bits | 96 bits | 80 bits |
+| Ethproofs, 2²² rows, pack eight | 96 | 25 bytes | ≥100 bits | ≥100 bits | ≥100 bits |
+
+All three rows use the classical WHIR component analysis in ethereum/soundcalc at `2af5e7d`, Johnson multiplicity 3 and the conservative Proth120 challenge denominator 2¹²⁸/37. The two Compact64 geometries have 14 and 27 packed columns respectively. Changing the per-stage decoding regime raised the weakest Compact64 outer bound to 86 bits in a search over unique decoding and Johnson multiplicities 1 through 64. This measures the reach of that analysis. It does not give an attack cost. Both the repeated and terminal inner compression stages on the compact path retain conjectural schedules. A whole-proof security estimate needs the inner chain, GKR binding and Fiat–Shamir composition. A quantum estimate also needs a quantum random-oracle analysis. [Airbender profiles](https://github.com/syscoin/zksync-airbender/blob/f5592ffb0c9cb73266cefa2cd3b3f78f354ab4b2/prover/src/gkr/prover_config/example_configs/special_configs.rs) · [Pinned Ethproofs calculator](https://github.com/syscoin/zksync-airbender/blob/f5592ffb0c9cb73266cefa2cd3b3f78f354ab4b2/prover/src/gkr/prover_config/example_configs/soundcalc/l1_wrap.py) · [Source review](https://github.com/syscoin/zksync-airbender/pull/22#issuecomment-7603471077)
+
+The checked-in merged-layout fixtures encode 64,451 bytes for the original Compact wrap and 117,406 bytes for Ethproofs. Ethproofs includes 2,792 digests of 25 bytes. With the same layout and 32-byte hashes, the corresponding size would be 136,950 bytes before transaction framing. The original 109,933-byte Compact64 size estimate used the 2²¹-row geometry. Packing four columns at 2²² rows adds 400 bytes per base opening, plus the independent change in GKR data. [Calldata fixtures](https://github.com/syscoin/zksync-airbender/tree/f5592ffb0c9cb73266cefa2cd3b3f78f354ab4b2/verifier_evm/debug_data)
+
+A four-stage research schedule reaches 100–105 classical bits per outer WHIR component in the same calculator for both the true field size and the conservative sampling denominator. It uses 2²² rows, pack four, 27 columns, cap eight, full-width Keccak and one out-of-domain sample per intermediate oracle. It has no measured size or proving time. Changing the schedule requires regenerating and requalifying the settlement verifier.
+
+| Parameter | Base | Stage 2 | Stage 3 | Stage 4 |
+| --- | ---: | ---: | ---: | ---: |
+| Fold log₂ | 1 | 5 | 6 | 6 |
+| LDE log₂ | 8 | 9 | 10 | 11 |
+| Queries | 19 | 18 | 14 | 13 |
+| Johnson multiplicity | 2 | 1 | 5 | 4 |
+| Query work, bits | 31 | 30 | 32 | 31 |
+| Fold work per substep, bits | 27 | 25 | 31 | 26 |
+| OOD work, bits | — | 10 | 10 | 4 |
+
+Batching uses 32 bits of work. The nominal total is 27,548,190,736 nonce trials across these outer stages. This arithmetic cannot predict wall time. The measured configurations continue to use the schedules selected by their respective builds.
+
+Reproduce the per-term values with a clean Airbender checkout at `f5592ffb` and ethereum/soundcalc at `2af5e7d`.
+
+```sh
+PYTHONPATH=/path/to/soundcalc python3 scripts/prover-rental/check_compact64_whir.py /path/to/airbender
+```
