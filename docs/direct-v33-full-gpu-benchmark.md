@@ -59,6 +59,28 @@ independent outer verification are outside that timer. A failed verification
 produces no accepted result for that profile. The harness does not broadcast or
 change any release settings.
 
+## Proving a four-payment batch on an RTX 5090
+
+The private fixture above is one batch of four priced native PQ Frame payments on L2 31337. Each row has two separate full cold runs and a separate two-item persistent-process run. The second item reused the same witness under a new benchmark ID. Its duration runs from closing the first proof artifact to closing the second. The whole batch executes 47,008,912 guest cycles. The GPU used the `21gib` prover arena on a 32 GB RTX 5090.
+
+| Profile | Full cold prover, seconds | Warm second proof, seconds | Cold final wrap, seconds | Peak host RSS, GiB | Peak device memory, MiB | Raw bytes | Verifier call gas |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| V33 7 rounds, 37 queries, 2²¹ rows | 40.01–44.76 | 12.30 | 8.63–8.64 | 46.17 | 22,182 | 64,726 | 2,190,001 |
+| V33 10 rounds, 37 queries, 2²² rows | 46.23–49.08 | 18.35 | 14.40–14.46 | 46.28 | 22,184 | 70,235 | 2,312,033 |
+| V33 10 rounds, 64 queries, 2²² rows | 48.68–51.52 | 20.93 | 16.93–17.03 | 46.45 | 22,184 | 118,642 | 3,283,239 |
+
+On matched 2²²-row geometry, widening the outer hash and changing the outer work schedule added 2.58 seconds, or 14%, to the warm proof. The comparison to 7/37 includes both the full ten-round inner hash and a larger final circuit. Cold timings include initialization and serialization. Device-wide samples include the allocated prover arena. The timings describe this private payment fixture on this card.
+
+With both original ten-round configurations at 2²¹ rows, the wrap guest needed two chunks and the single-chunk wrap rejected it. The successful ten-round runs used 2²² rows with four-column packing, retained the original full-round wrap guest SHA-256 `5a3ba2f5ae20637e3868165273f76b6826ca415a8219d9e9137ac44aca485ca5`, and used regenerated verifier packages for that geometry. The separate [RISC-V hash optimization](https://github.com/syscoin/zksync-airbender/pull/23) reduced guest cycles by 9.4% in a CPU replay but still exceeded the 2²¹-row limit. The table uses the original guest throughout the ten-round rows.
+
+For each candidate, all four raw outputs reproduced the same profile-specific digest. The generated split EVM verifier was deployed in a local Osaka VM, checked its setup runtime hash and returned both independently expected public words. For each ten-round profile its verifier rejected wrong public words, truncation, a changed authentication-path byte and the other profile's proof with the **same** expected public words. The gas figures measure the actual wrap subcall including the test callback, excluding calldata intrinsic gas and deployment. CUDA-vs-CPU packed claim merging and reference commitment/opening tests also passed on the same card.
+
+| Profile | Raw proof SHA-256 | Independent verifier package SHA-256 |
+| --- | --- | --- |
+| 7/37 | `1856ce29089a37429fb7d0cb0a47d7cf1f089252e6098330dca777cc1b89cd0e` | `613bbd62c10b13d2fe002618bed68fe7467e66ef2986a5b8e17626981302f5d4` |
+| 10/37 wrap22 | `880fda12fc547b93e40700b4be42a996a3b888dfc74840158894a8020d44cc1f` | `abbf16a94fa78c669f9746baca70fbda8426dd7a7e25aef827527da50b5f8a20` |
+| 10/64 wrap22 | `ced878692baf58cfa2882da0cb9e41b70b3fdae7e24b6a81b89118ff21f1b881` | `d222e6061557000e1734cc6fbd9bb0a3ba3e7d6047171e335aac4ff955b9bf8f` |
+
 ## Classical security of the measured profiles
 
 The GPU benchmark measures honest proving. On Airbender `f5592ffb`, Compact64's 64 outer queries split as 19, 17, 12, 9 and 7. The older V33 wrapper used 37, split as 11, 10, 7, 5 and 4. The value 30 in the older wrapper is the proof-of-work setting in bits on its last three query stages.
