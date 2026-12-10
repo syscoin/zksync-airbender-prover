@@ -1,0 +1,141 @@
+import hashlib
+import json
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from direct_v33_worker import run
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class WorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.args = SimpleNamespace(
+            job=root, cli=root / "cli", guest_bin=root / "guest",
+            guest_text=root / "text", trusted_params=root / "params",
+            qualification=root / "release.json", output=root / "result.bin", backend="gpu",
+        )
+        a = self.args
+        for path in (a.cli, a.guest_bin, a.guest_text, a.trusted_params, root / "prover-input.json"):
+            path.write_bytes(path.name.encode())
+        self.release = dict(schema="syscoin-direct-gkr-genesis-v1", protocol="0.33.2",
+                            edge_chain_id=31337, settlement_chain_id=31338,
+                            native_genesis="11" * 32, guest_bin_sha256=digest(a.guest_bin),
+                            guest_text_sha256=digest(a.guest_text),
+                            trusted_params_sha256=digest(a.trusted_params),
+                            recursion_hash="0x" + "22" * 32, soundness_mode="pessimistic-conjecture")
+        self.job = dict(schema=1, batch=dict(batch_number=6, chain_id=31337, sl_chain_id=31338,
+                                            protocol_version="0.33.2"),
+                        previous=dict(batch_number=5), core_genesis="0x" + "11" * 32,
+                        public_input="0x" + "33" * 32, guest_sha256="0x" + digest(a.guest_bin),
+                        worker_json_sha256="0x" + digest(root / "prover-input.json"),
+                        adapter="44" * 20, diamond="55" * 20, adapter_code_hash="66" * 32,
+                        verification_key_hash="77" * 32)
+        self.pin()
+        self.calls = []
+
+    def pin(self):
+        self.args.qualification.write_text(json.dumps(self.release))
+        self.args.qualification_sha256 = digest(self.args.qualification)
+        manifest = self.args.job / "manifest.json"
+        manifest.write_text(json.dumps(self.job))
+        self.args.manifest_sha256 = digest(manifest)
+
+    def cli(self, argv, cwd, check):
+        self.assertTrue(check)
+        self.calls.append(argv)
+        if argv[1] == "prove":
+            self.assertEqual(argv[argv.index("--target") + 1], "l1")
+            self.assertEqual(argv[argv.index("--batch-id") + 1], "6")
+            self.assertEqual(argv[argv.index("--backend") + 1], self.args.backend)
+            self.assertEqual((cwd / "witness.json").read_bytes(), b"prover-input.json")
+            (cwd / "proof.zlib").write_bytes(b"proof")
+        else:
+            self.assertEqual(argv[1], "export-nevm-proof")
+            self.assertEqual(argv[argv.index("--expected-statement") + 1], self.job["public_input"])
+            self.assertEqual(argv[argv.index("--expected-recursion") + 1], self.release["recursion_hash"])
+            self.assertEqual((cwd / "params.json").read_bytes(), b"params")
+            self.assertEqual((cwd / "proof.zlib").read_bytes(), b"proof")
+            (cwd / "wrap.bin").write_bytes(b"wrap")
+
+    def test_mutation_after_snapshot_preserves_worker_inputs(self):
+        def mutate(argv, cwd, check):
+            self.args.guest_text.write_bytes(b"changed")
+            self.assertEqual((cwd / "app.text").read_bytes(), b"text")
+            return self.cli(argv, cwd, check)
+        with patch("direct_v33_worker.subprocess.run", side_effect=mutate):
+            run(self.args)
+        self.assertEqual(self.args.output.read_bytes(), b"wrap")
+
+    def test_death_before_publication_allows_fresh_attempt(self):
+        # A genuine SIGKILL during export leaves the private staging directory behind.
+        self.args.cli.write_text(
+            "#!/bin/sh\nif [ \"$1\" = prove ]; then touch proof.zlib; exit 0; fi\n"
+            "echo partial > wrap.bin\nkill -KILL \"$PPID\"\n"
+        )
+        self.args.cli.chmod(0o700)
+        import sys
+        argv = [sys.executable, str(Path(__file__).with_name("direct_v33_worker.py"))]
+        for key, value in vars(self.args).items():
+            argv.extend(["--" + key.replace("_", "-"), str(value)])
+        self.assertEqual(subprocess.run(argv).returncode, -signal.SIGKILL)
+        self.assertFalse(self.args.output.exists())
+        self.args.backend = "cpu"
+        with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
+            run(self.args)
+        self.assertEqual(self.args.output.read_bytes(), b"wrap")
+
+    def test_changed_files_rejected_before_cli(self):
+        for path in [self.args.job / "manifest.json", self.args.qualification, self.args.guest_bin,
+                     self.args.guest_text, self.args.trusted_params, self.args.job / "prover-input.json"]:
+            with self.subTest(path=path), patch("direct_v33_worker.subprocess.run") as cli:
+                original = path.read_bytes()
+                path.write_bytes(original + b" ")
+                with self.assertRaises(ValueError):
+                    run(self.args)
+                cli.assert_not_called()
+                path.write_bytes(original)
+
+    def test_changed_domain_rejected_even_with_updated_job_pin(self):
+        self.job["batch"]["sl_chain_id"] = 57
+        self.pin()
+        with patch("direct_v33_worker.subprocess.run") as cli, self.assertRaises(ValueError):
+            run(self.args)
+        cli.assert_not_called()
+
+    def test_export_failure_and_competing_publication(self):
+        def competing(argv, cwd, check):
+            self.cli(argv, cwd, check)
+            if argv[1] == "export-nevm-proof":
+                self.args.output.write_bytes(b"winner")
+        with patch("direct_v33_worker.subprocess.run", side_effect=competing):
+            with self.assertRaises(FileExistsError):
+                run(self.args)
+            with self.assertRaises(FileExistsError):
+                run(self.args)
+        self.assertEqual(self.args.output.read_bytes(), b"winner")
+        self.assertEqual(len(self.calls), 2)
+
+    def test_export_error_keeps_output_absent(self):
+        def failing(argv, cwd, check):
+            self.cli(argv, cwd, check)
+            if argv[1] == "export-nevm-proof":
+                raise subprocess.CalledProcessError(1, argv)
+        with patch("direct_v33_worker.subprocess.run", side_effect=failing):
+            with self.assertRaises(subprocess.CalledProcessError):
+                run(self.args)
+        self.assertFalse(self.args.output.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
