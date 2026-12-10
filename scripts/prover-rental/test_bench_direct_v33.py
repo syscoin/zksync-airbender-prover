@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from bench_direct_v33 import VERIFIER_PROFILES, stage_asset, stage_times, verify_outer
+from bench_direct_v33 import EXPORT_FLAGS, VERIFIER_PROFILES, selected_profiles, stage_asset, stage_times, verify_outer
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -31,7 +31,30 @@ class BenchmarkTests(unittest.TestCase):
             stage_times(path)
 
     def test_profiles_use_their_qualified_verifier(self):
-        self.assertEqual(VERIFIER_PROFILES, {"7-37": "legacy37", "10-37": "compact37", "10-64": "compact64"})
+        self.assertEqual(VERIFIER_PROFILES, {
+            "7-37": "legacy37", "10-37": "compact37", "10-64": "compact64",
+            "10-37-wrap22": "compact37_wrap22", "10-64-wrap22": "compact64_wrap22",
+        })
+        self.assertEqual(EXPORT_FLAGS, {
+            "7-37": (), "10-37": (), "10-64": ("--compact64-benchmark",),
+            "10-37-wrap22": ("--wrap22-benchmark",),
+            "10-64-wrap22": ("--wrap22-benchmark", "--compact64-benchmark"),
+        })
+
+    def test_each_plan_requires_its_own_geometry(self):
+        legacy = ("7-37", "10-37", "10-64")
+        wrap22 = ("7-37", "10-37-wrap22", "10-64-wrap22")
+        for schema, approved, others in (("direct-v33-full-gpu-v1", legacy, wrap22),
+                                         ("direct-v33-wrap22-qualification-v1", wrap22, legacy)):
+            with self.subTest(schema=schema):
+                plan = {"schema": schema, "profiles": dict.fromkeys(approved)}
+                self.assertEqual(selected_profiles(plan, "all"), approved)
+                self.assertEqual(selected_profiles(plan, approved[1]), (approved[1],))
+                with self.assertRaisesRegex(ValueError, "outside the approved plan"):
+                    selected_profiles(plan, others[1])
+                plan["profiles"] = dict.fromkeys(others)
+                with self.assertRaisesRegex(ValueError, "three approved profiles"):
+                    selected_profiles(plan, "all")
 
     def test_verifier_must_bind_recursion_identity(self):
         verifier = self.root / "verifier"
@@ -42,6 +65,22 @@ class BenchmarkTests(unittest.TestCase):
         raw.write_bytes(b"test-wrap")
         with self.assertRaisesRegex(ValueError, "negative controls"):
             verify_outer(verifier, "7-37", raw, statement, "22" * 32, self.root)
+
+    def test_wrap22_dispatch_and_negative_controls(self):
+        statement, recursion = "0x" + "11" * 32, "0x" + "22" * 32
+        for key, expected_arg in (("10-37-wrap22", "compact37_wrap22"),
+                                  ("10-64-wrap22", "compact64_wrap22")):
+            with self.subTest(profile=key):
+                out = self.root / key
+                out.mkdir()
+                raw, verifier = out / "wrap", out / "verify"
+                raw.write_bytes(b"fixture")
+                verifier.write_text(
+                    f'#!/bin/sh\n[ "$1" = {expected_arg} ] || exit 2\n'
+                    f'[ "$3" = {statement} ] && [ "$4" = {recursion} ] && [ "$(cat "$2")" = fixture ]\n'
+                )
+                verifier.chmod(0o500)
+                self.assertEqual(verify_outer(verifier, key, raw, statement, recursion, out), 7)
 
     def test_no_op_verifier_cannot_qualify(self):
         verifier = self.root / "verifier"

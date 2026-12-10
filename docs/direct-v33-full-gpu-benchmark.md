@@ -102,3 +102,25 @@ Reproduce the per-term values with a clean Airbender checkout at `f5592ffb` and 
 ```sh
 PYTHONPATH=/path/to/soundcalc python3 scripts/prover-rental/check_compact64_whir.py /path/to/airbender
 ```
+
+## Compare the four-way packed 2²²-row wraps
+
+Use schema `direct-v33-wrap22-qualification-v1` with exactly three profile keys:
+`7-37`, `10-37-wrap22` and `10-64-wrap22`. The baseline retains its 2²¹-row
+wrap. Both ten-round candidates use a 2²²-row wrap and four logical columns per
+physical column (`physical_packing_log2=2`). Supply a separately pinned CLI and
+outer verifier for each profile. The corresponding verifier arguments are
+`legacy37`, `compact37_wrap22` and `compact64_wrap22`. The runner passes
+`--wrap22-benchmark` to both candidate exporters and `--compact64-benchmark`
+to the 64-opening exporter.
+
+Run one profile at a time with its exact runtime FSV directory, CUDA library
+directory and verifier package paths configured. Use the same normal-payment
+inputs, independent statement, GPU UUID and memory preset for each invocation.
+
+```sh
+python3 scripts/prover-rental/bench_direct_v33.py \
+  --plan /bench/wrap22-plan.json --plan-sha256 "$APPROVED_PLAN_SHA256" \
+  --profile 10-37-wrap22 --gpu-uuid "$GPU_UUID" --gpu-memory-preset 21gib \
+  --output /bench/wrap22-37-run1
+```

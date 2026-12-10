@@ -13,8 +13,19 @@ import time
 
 from direct_v33_worker import fixed_hex, snapshot
 
-VERIFIER_PROFILES = {"7-37": "legacy37", "10-37": "compact37", "10-64": "compact64"}
-PROFILES = tuple(VERIFIER_PROFILES)
+VERIFIER_PROFILES = {
+    "7-37": "legacy37", "10-37": "compact37", "10-64": "compact64",
+    "10-37-wrap22": "compact37_wrap22", "10-64-wrap22": "compact64_wrap22",
+}
+PLAN_PROFILES = {
+    "direct-v33-full-gpu-v1": ("7-37", "10-37", "10-64"),
+    "direct-v33-wrap22-qualification-v1": ("7-37", "10-37-wrap22", "10-64-wrap22"),
+}
+EXPORT_FLAGS = {
+    "7-37": (), "10-37": (), "10-64": ("--compact64-benchmark",),
+    "10-37-wrap22": ("--wrap22-benchmark",),
+    "10-64-wrap22": ("--wrap22-benchmark", "--compact64-benchmark"),
+}
 TIMING = re.compile(
     r"proving stages took (\d+) ms \(base (\d+) ms, unrolled (\[[\d, ]*\]) ms, "
     r"unified (\[[\d, ]*\]) ms, compression (\[[\d, ]*\]) ms, wrap Some\((\d+)\) ms\)"
@@ -137,8 +148,7 @@ def measure(name, spec, root, common, out, statement, batch, uuid, preset):
         export = [cli, "export-nevm-proof", "--proof", str(stage / "l1.zlib"), *guest,
                   "--expected-statement", statement, "--expected-recursion", spec["recursion"],
                   "--trusted-params", str(stage / "trusted.json"), "--output", str(raw)]
-        if name == "10-64":
-            export.append("--compact64-benchmark")
+        export.extend(EXPORT_FLAGS[name])
         with (out / "export.log").open("xb") as log:
             subprocess.run(export, stdout=log, stderr=subprocess.STDOUT, env=env, check=True)
         metrics["raw_proof_bytes"] = verify_outer(stage / "outer-verifier", name, raw, statement,
@@ -150,6 +160,17 @@ def measure(name, spec, root, common, out, statement, batch, uuid, preset):
                 trusted_params_sha256=spec["trusted_params"]["sha256"], recursion=spec["recursion"])
 
 
+def selected_profiles(plan, requested):
+    profiles = PLAN_PROFILES.get(plan["schema"])
+    if profiles is None or set(plan["profiles"]) != set(profiles):
+        raise ValueError("expected the three approved profiles for the plan schema")
+    if requested == "all":
+        return profiles
+    if requested not in profiles:
+        raise ValueError(f"profile {requested} is outside the approved plan")
+    return (requested,)
+
+
 def run(args):
     if not sys.platform.startswith("linux"):
         raise ValueError("use a Linux CUDA host")
@@ -158,8 +179,7 @@ def run(args):
     root = args.plan.absolute().parent
     snapshot(args.plan, out / "plan.json", args.plan_sha256)
     plan = json.loads((out / "plan.json").read_bytes())
-    if plan["schema"] != "direct-v33-full-gpu-v1" or set(plan["profiles"]) != set(PROFILES):
-        raise ValueError("expected three approved v33 proving profiles")
+    profiles = selected_profiles(plan, args.profile)
     fixed_hex(plan["expected_statement"])
     if type(plan["batch"]) is not int or not 0 < plan["batch"] < 2**64:
         raise ValueError("invalid batch number")
@@ -174,7 +194,7 @@ def run(args):
             stage_asset(root, plan[key], common / filename)
             (common / filename).chmod(0o400)
         results = []
-        for name in PROFILES if args.profile == "all" else (args.profile,):
+        for name in profiles:
             metrics = measure(name, plan["profiles"][name], root, common, out / name,
                               plan["expected_statement"], plan["batch"], args.gpu_uuid, args.gpu_memory_preset)
             for key, filename in (("guest_bin", "app.bin"), ("guest_text", "app.text"), ("witness", "witness.json")):
@@ -195,7 +215,7 @@ if __name__ == "__main__":
     parser.add_argument("--plan-sha256", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--gpu-uuid", required=True)
-    parser.add_argument("--profile", choices=("all", *PROFILES), default="all")
+    parser.add_argument("--profile", choices=("all", *VERIFIER_PROFILES), default="all")
     parser.add_argument("--gpu-memory-preset", default="30gib")
     try:
         run(parser.parse_args())
