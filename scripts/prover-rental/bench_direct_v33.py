@@ -13,7 +13,8 @@ import time
 
 from direct_v33_worker import fixed_hex, snapshot
 
-PROFILES = ("7-37", "10-37", "10-64")
+VERIFIER_PROFILES = {"7-37": "legacy37", "10-37": "compact37", "10-64": "compact64"}
+PROFILES = tuple(VERIFIER_PROFILES)
 TIMING = re.compile(
     r"proving stages took (\d+) ms \(base (\d+) ms, unrolled (\[[\d, ]*\]) ms, "
     r"unified (\[[\d, ]*\]) ms, compression (\[[\d, ]*\]) ms, wrap Some\((\d+)\) ms\)"
@@ -94,17 +95,20 @@ def prove_gpu(cmd, out, uuid, env):
 def verify_outer(verifier, profile, raw, statement, recursion, out):
     # A successful call must also reject a mismatched statement and modified proof bytes.
     # Artifact provenance still comes from the independently approved verifier digest.
-    cmd = [str(verifier), "compact64" if profile == "10-64" else "compact37"]
+    cmd = [str(verifier), VERIFIER_PROFILES[profile]]
     tampered = verifier.parent / "negative-control.bin"
     payload = raw.read_bytes()
     if not payload:
         raise ValueError("empty raw wrap")
     tampered.write_bytes(payload[:len(payload) // 2])
     wrong_statement = "0x" + (int(fixed_hex(statement), 16) ^ 1).to_bytes(32, "big").hex()
+    wrong_recursion = "0x" + (int(fixed_hex(recursion), 16) ^ 1).to_bytes(32, "big").hex()
     with (out / "outer-verify.log").open("xb") as log:
-        for proof, expected, valid in ((raw, statement, True), (raw, wrong_statement, False),
-                                       (tampered, statement, False)):
-            result = subprocess.run([*cmd, str(proof), expected, recursion], stdout=log,
+        for proof, expected, identity, valid in ((raw, statement, recursion, True),
+                                                 (raw, wrong_statement, recursion, False),
+                                                 (raw, statement, wrong_recursion, False),
+                                                 (tampered, statement, recursion, False)):
+            result = subprocess.run([*cmd, str(proof), expected, identity], stdout=log,
                                     stderr=subprocess.STDOUT, check=False)
             if (valid and result.returncode != 0) or (not valid and result.returncode != 1):
                 raise ValueError("outer verifier failed qualification or its negative controls")

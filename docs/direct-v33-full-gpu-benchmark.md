@@ -40,12 +40,12 @@ contents. It does not reconstruct the binary. The Compact64 build must support
 
 Supply a self-contained, independently reviewed **real outer verifier** for each
 profile, with its generated setup and verifier contracts embedded or checked
-internally against immutable pins. Its arguments are `compact37|compact64`,
+internally against immutable pins. Its arguments are `legacy37|compact37|compact64`,
 raw wrap path, expected statement and expected recursion. The adapter must verify
 the raw calldata using that profile's regenerated verifier and authenticate both
 public words. Exit 0 means valid, 1 means invalid, and any other status means an
 execution failure. The runner requires acceptance of the actual wrap and
-rejection of a wrong statement and truncated wrap. Executable pinning and these
+rejection of a wrong statement, a wrong recursion identity and a truncated wrap. Executable pinning and these
 controls supplement independent verifier review. Provision the exact verifier
 before running. No default verifier or candidate release is selected.
 
