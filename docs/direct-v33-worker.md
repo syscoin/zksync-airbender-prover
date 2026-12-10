@@ -1,0 +1,39 @@
+# Sealed direct-v33 proving jobs
+
+An operator can run one server schema-1 job using the GKR Airbender CLI with
+`prove` and `export-nevm-proof` support. Use a trusted CLI installation built
+from the Airbender revision approved for this deployment. A GPU build is required
+for the default backend. Use `--backend cpu` for a CPU run.
+
+```sh
+python3 scripts/prover-rental/direct_v33_worker.py \
+  --job /jobs/sealed-batch --manifest-sha256 "$APPROVED_JOB_SHA256" \
+  --qualification /release/qualification.json --qualification-sha256 "$APPROVED_RELEASE_SHA256" \
+  --guest-bin /release/app.bin --guest-text /release/app.text \
+  --trusted-params /release/trusted.json --cli /release/bin/cli \
+  --output /results/batch-wrap.bin
+```
+
+Obtain the manifest digest through an authenticated assignment or directly from
+the trusted operator. Approve the Era `syscoin-direct-gkr-genesis-v1` qualification
+digest independently. The manifest authenticates deployment-specific addresses,
+runtime hash, verification key hash, statement and witness digest. The qualification
+binds the native genesis, edge and settlement chain IDs, protocol, guest BIN and
+TEXT, trusted parameters and fixed recursion hash. The operator must check the
+deployment pins against the intended installation. No chain query occurs here.
+The full job manifest digest is the authorization boundary for the batch statement.
+
+Place the output in a private operator-owned directory on a POSIX filesystem
+supporting hard links and directory fsync. Inputs are streamed into a private
+staging directory and verified before either prover invocation. The exporter
+checks the compression proof, release recursion identity and wrap registers. A
+successful run publishes raw wrap calldata atomically. Final wrap verification
+takes place on NEVM. Dispatch, Sentry identity, payment credit and transaction
+submission are separate operations.
+
+After interruption before publication, retry with the same approved inputs.
+An abrupt process death can leave a private staging directory containing the
+witness. Remove it after confirming its worker and child processes have exited.
+Existing output is preserved and reported as an error, including on a retry
+after successful publication. Reconcile it against the original job before
+submission. This command performs no rental or broadcast.
