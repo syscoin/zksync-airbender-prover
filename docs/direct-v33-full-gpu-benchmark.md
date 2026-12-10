@@ -73,7 +73,7 @@ All three rows use the classical WHIR component analysis in ethereum/soundcalc a
 
 The checked-in merged-layout fixtures encode 64,451 bytes for the original Compact wrap and 117,406 bytes for Ethproofs. Ethproofs includes 2,792 digests of 25 bytes. With the same layout and 32-byte hashes, the corresponding size would be 136,950 bytes before transaction framing. The original 109,933-byte Compact64 size estimate used the 2²¹-row geometry. Packing four columns at 2²² rows adds 400 bytes per base opening, plus the independent change in GKR data. [Calldata fixtures](https://github.com/syscoin/zksync-airbender/tree/f5592ffb0c9cb73266cefa2cd3b3f78f354ab4b2/verifier_evm/debug_data)
 
-A four-stage research schedule reaches 100–105 classical bits per outer WHIR component in the same calculator for both the true field size and the conservative sampling denominator. It uses 2²² rows, pack four, 27 columns, cap eight, full-width Keccak and one out-of-domain sample per intermediate oracle. It has no measured size or proving time. Changing the schedule requires regenerating and requalifying the settlement verifier.
+A four-stage research schedule reaches 100–105 classical bits per outer WHIR component in the same calculator for both the true field size and the conservative sampling denominator. It uses 2²² rows, pack four, 27 columns, cap eight, full-width Keccak and one out-of-domain sample per intermediate oracle. The level-9 split encoding calculates to 133,755 raw bytes, 2,683 above 128 KiB before transaction framing. This schedule has no measured GPU proving time. Changing the schedule requires regenerating and requalifying the settlement verifier.
 
 | Parameter | Base | Stage 2 | Stage 3 | Stage 4 |
 | --- | ---: | ---: | ---: | ---: |
@@ -86,6 +86,16 @@ A four-stage research schedule reaches 100–105 classical bits per outer WHIR c
 | OOD work, bits | — | 10 | 10 | 4 |
 
 Batching uses 32 bits of work. The nominal total is 27,548,190,736 nonce trials across these outer stages. This arithmetic cannot predict wall time. The measured configurations continue to use the schedules selected by their respective builds.
+
+The current split verifier layout uses a 21,427-byte GKR prefix for 2²² rows with a 32-byte digest and cap eight. The schedules below retain 2²² rows, four-column packing, full Keccak-256 and fold logs 1, 4, 4, 4, 5. Both research alternatives scored 100–104 classical bits per **outer** WHIR term under both field denominators. The size calculation accounts for the separate memory and setup leaf field runs and the level-9 authenticated setup frontier. The GPU comparison uses the original 64-opening schedule.
+
+| Outer profile | Query counts by stage | Raw bytes | Space under 128 KiB before framing | Nominal nonce trials |
+| --- | --- | ---: | ---: | ---: |
+| Compact64, measured private payment batch | 19, 17, 12, 9, 7 | 118,642 | 12,430 | 31,686,656,000 |
+| 67-opening research schedule | 19, 16, 12, 10, 10 | 120,182 calculated | 10,890 | 65,699,583,264 |
+| 72-opening research schedule | 19, 17, 13, 12, 11 | 123,834 calculated | 7,238 | 13,186,894,408 |
+
+The 72-opening schedule keeps the base LDE log at eight and changes the intermediate logs to 9, 12, 13 and 14. Its shorter late paths allow more sampled openings within the byte limit. Lower required work at several stages reduces the nominal nonce trials to 42% of Compact64. Wall time, final transaction size and settlement verification remain unmeasured for both research schedules.
 
 Reproduce the per-term values with a clean Airbender checkout at `f5592ffb` and ethereum/soundcalc at `2af5e7d`.
 

@@ -46,6 +46,14 @@ def main():
         [1, 5, 6, 6], [8, 9, 10, 11], [19, 18, 14, 13],
         [31, 30, 32, 31], [27, 25, 31, 26], [10, 10, 4], 32,
     )
+    fixed_fold_67 = (
+        [1, 4, 4, 4, 5], [8, 9, 12, 15, 16], [19, 16, 12, 10, 10],
+        [31, 32, 32, 31, 26], [27, 31, 32, 32, 30], [12, 10, 8, 5], 32,
+    )
+    fixed_fold_72 = (
+        [1, 4, 4, 4, 5], [8, 9, 12, 13, 14], [19, 17, 13, 12, 11],
+        [31, 29, 30, 30, 30], [27, 28, 28, 27, 25], [11, 9, 6, 3], 32,
+    )
     eth = json.loads((args.airbender / ETH_CONFIG).read_text())
     rows = []
     for denominator in (MODULUS, 2**128 / 37):
@@ -58,6 +66,8 @@ def main():
             ("compact64-22-pack4", 27, [3] * 5, compact),
             ("compact64-21-pack8-mixed", 14, [2, 2, 2, 1, 1], compact),
             ("compact64-22-pack4-four-stage-research", 27, [2, 1, 5, 4], four_stage),
+            ("compact67-22-pack4-research", 27, [2, 3, 2, 1, 1], fixed_fold_67),
+            ("compact72-22-pack4-research", 27, [2, 2, 1, 1, 1], fixed_fold_72),
         ):
             terms = outer_terms(search, field, schedule, columns, multiplicities)
             rows.append({"profile": profile, "denominator": denominator, "terms": terms})
