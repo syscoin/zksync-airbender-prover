@@ -150,6 +150,7 @@ python3 scripts/prover-rental/bench_direct_v33.py \
 ## Compare Compact64 batching and external challenge work
 
 Use schema `direct-v33-compact64-pow-qualification-v1` with exactly two keys.
+The measured Compact64 profile uses 31/20. The 32/21 retune is optional.
 Both use the 2²²-row, four-way packed, 64-opening wrap. Use the same guest,
 payment witness, trusted parameters, recursion hash, GPU and memory preset.
 
@@ -184,7 +185,13 @@ unmeasured. [Airbender comparison source](https://github.com/syscoin/zksync-airb
 |---|---|
 | CUDA CLI | `04f76279ba3802d643bb0380634da818efec657c3939c90417f887c2ad81649b` |
 | Independent verifier package | `e00188f0b66749267a7f9525d4662e6d813008c5779745fd6135aa651a693975` |
-| Offline Liberty receipt and harness archive | `c085d7073a2bf06717110619e310e089cd47ebc0df0fb63cab516908e77e38d1` |
+| Public Liberty replay archive for both profiles | `9274c4e335b7927537af36abe3694e12d05fe76a872318f8dc4cf9ab42553644` |
+
+The public archive contains the signed transaction, proof, both verifier packages,
+adapter creation code, four original receipt records and a Go replay that recovers
+the sender from the signature. Its README gives the commands for the pinned
+sysgeth commit. The replay runs in memory and requires no wallet or GPU.
+[Download the Compact64 Liberty replay](fixtures/compact64-liberty-replay-v1.tar.gz?raw=1)
 
 ### Finite outer soundness calculation
 
