@@ -1,9 +1,13 @@
 import hashlib
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
-from bench_direct_v33 import EXPORT_FLAGS, VERIFIER_PROFILES, selected_profiles, stage_asset, stage_times, verify_outer
+from bench_direct_v33 import (
+    EXPORT_FLAGS, POW_PLAN_SCHEMA, VERIFIER_PROFILES, selected_profiles, stage_asset, stage_times,
+    validate_profile_pins, verify_outer,
+)
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -34,11 +38,13 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(VERIFIER_PROFILES, {
             "7-37": "legacy37", "10-37": "compact37", "10-64": "compact64",
             "10-37-wrap22": "compact37_wrap22", "10-64-wrap22": "compact64_wrap22",
+            "10-64-pow32-21-wrap22": "compact64_pow32_21_wrap22",
         })
         self.assertEqual(EXPORT_FLAGS, {
             "7-37": (), "10-37": (), "10-64": ("--compact64-benchmark",),
             "10-37-wrap22": ("--wrap22-benchmark",),
             "10-64-wrap22": ("--wrap22-benchmark", "--compact64-benchmark"),
+            "10-64-pow32-21-wrap22": ("--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark"),
         })
 
     def test_each_plan_requires_its_own_geometry(self):
@@ -53,8 +59,46 @@ class BenchmarkTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "outside the approved plan"):
                     selected_profiles(plan, others[1])
                 plan["profiles"] = dict.fromkeys(others)
-                with self.assertRaisesRegex(ValueError, "three approved profiles"):
+                with self.assertRaisesRegex(ValueError, "approved profiles"):
                     selected_profiles(plan, "all")
+
+    def test_pow_plan_checks_the_unselected_comparator(self):
+        keys = ("10-64-wrap22", "10-64-pow32-21-wrap22")
+        checkout = self.root / "source"
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        git = ["git", "-C", str(checkout)]
+        subprocess.run([*git, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                        "commit", "-qm", "fixture", "--allow-empty"], check=True)
+        revision = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+
+        def asset(name):
+            (self.root / name).write_bytes(name.encode())
+            return {"path": name, "sha256": hashlib.sha256(name.encode()).hexdigest()}
+
+        specs = {key: {"cli": asset(key), "outer_verifier": asset(key + "-verifier"),
+                       "trusted_params": asset("trusted"), "recursion": "ab" * 32,
+                       "source_checkout": "source", "source_commit": revision} for key in keys}
+        plan = {"schema": POW_PLAN_SCHEMA, "profiles": specs}
+        self.assertEqual(selected_profiles(plan, "all"), keys)
+        self.assertEqual(selected_profiles(plan, keys[0]), (keys[0],))
+        validate_profile_pins(plan, self.root, self.root)
+        for field in ("cli", "outer_verifier"):
+            with self.subTest(field=field):
+                original = specs[keys[1]][field]
+                specs[keys[1]][field] = specs[keys[0]][field]
+                with self.assertRaisesRegex(ValueError, "own approved"):
+                    validate_profile_pins(plan, self.root, self.root)
+                specs[keys[1]][field] = original
+        specs[keys[1]]["recursion"] = "cd" * 32
+        with self.assertRaisesRegex(ValueError, "matching inner recursion"):
+            validate_profile_pins(plan, self.root, self.root)
+        specs[keys[1]]["recursion"] = specs[keys[0]]["recursion"]
+        (self.root / keys[1]).write_bytes(b"substituted CLI")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            validate_profile_pins(plan, self.root, self.root)
+        del specs[keys[1]]
+        with self.assertRaisesRegex(ValueError, "approved profiles"):
+            selected_profiles(plan, keys[0])
 
     def test_verifier_must_bind_recursion_identity(self):
         verifier = self.root / "verifier"
@@ -69,7 +113,8 @@ class BenchmarkTests(unittest.TestCase):
     def test_wrap22_dispatch_and_negative_controls(self):
         statement, recursion = "0x" + "11" * 32, "0x" + "22" * 32
         for key, expected_arg in (("10-37-wrap22", "compact37_wrap22"),
-                                  ("10-64-wrap22", "compact64_wrap22")):
+                                  ("10-64-wrap22", "compact64_wrap22"),
+                                  ("10-64-pow32-21-wrap22", "compact64_pow32_21_wrap22")):
             with self.subTest(profile=key):
                 out = self.root / key
                 out.mkdir()

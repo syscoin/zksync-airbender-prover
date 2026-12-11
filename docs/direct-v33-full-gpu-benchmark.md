@@ -146,3 +146,28 @@ python3 scripts/prover-rental/bench_direct_v33.py \
   --profile 10-37-wrap22 --gpu-uuid "$GPU_UUID" --gpu-memory-preset 21gib \
   --output /bench/wrap22-37-run1
 ```
+
+## Compare Compact64 batching and external challenge work
+
+Use schema `direct-v33-compact64-pow-qualification-v1` with exactly two keys.
+Both use the 2²²-row, four-way packed, 64-opening wrap. Use the same guest,
+payment witness, trusted parameters, recursion hash, GPU and memory preset.
+
+| Plan key | Batching / external PoW bits | Verifier argument |
+|---|---:|---|
+| `10-64-wrap22` | 31 / 20 | `compact64_wrap22` |
+| `10-64-pow32-21-wrap22` | 32 / 21 | `compact64_pow32_21_wrap22` |
+
+Build both runtimes with `AB_V33_WRAP22_BENCH=1` and `AB_V33_COMPACT64_BENCH=1`.
+Set `AB_V33_POW32_21_BENCH=1` for the second build only. Pin each CLI and
+its independently generated verifier in the approved plan. Stage both profiles
+even when specifying one with `--profile`. The runner adds
+`--pow32-21-benchmark` to the retuned export alongside the two existing flags.
+
+The measured 31/20 control used a 118,642-byte raw proof from the private
+four-payment fixture. Its signed 118,757-byte EIP-1559 transaction passed
+the stock sysgeth pool size check and consumed 5,154,938 gas in an in-memory
+Liberty state at chain 57 block 975316. The Era adapter recorded the expected
+statement. Switching its constructor to the public 5757 recursion identity made
+the same signed transaction revert. The retuned profile needs its own proof,
+timing and signed Liberty receipt before results can be compared.

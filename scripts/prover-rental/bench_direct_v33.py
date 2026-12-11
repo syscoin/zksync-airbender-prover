@@ -13,11 +13,15 @@ import time
 
 from direct_v33_worker import fixed_hex, snapshot
 
+POW_PLAN_SCHEMA = "direct-v33-compact64-pow-qualification-v1"
+
 VERIFIER_PROFILES = {
     "7-37": "legacy37", "10-37": "compact37", "10-64": "compact64",
     "10-37-wrap22": "compact37_wrap22", "10-64-wrap22": "compact64_wrap22",
+    "10-64-pow32-21-wrap22": "compact64_pow32_21_wrap22",
 }
 PLAN_PROFILES = {
+    POW_PLAN_SCHEMA: ("10-64-wrap22", "10-64-pow32-21-wrap22"),
     "direct-v33-full-gpu-v1": ("7-37", "10-37", "10-64"),
     "direct-v33-wrap22-qualification-v1": ("7-37", "10-37-wrap22", "10-64-wrap22"),
 }
@@ -25,6 +29,7 @@ EXPORT_FLAGS = {
     "7-37": (), "10-37": (), "10-64": ("--compact64-benchmark",),
     "10-37-wrap22": ("--wrap22-benchmark",),
     "10-64-wrap22": ("--wrap22-benchmark", "--compact64-benchmark"),
+    "10-64-pow32-21-wrap22": ("--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark"),
 }
 TIMING = re.compile(
     r"proving stages took (\d+) ms \(base (\d+) ms, unrolled (\[[\d, ]*\]) ms, "
@@ -163,12 +168,28 @@ def measure(name, spec, root, common, out, statement, batch, uuid, preset):
 def selected_profiles(plan, requested):
     profiles = PLAN_PROFILES.get(plan["schema"])
     if profiles is None or set(plan["profiles"]) != set(profiles):
-        raise ValueError("expected the three approved profiles for the plan schema")
+        raise ValueError("expected the approved profiles for the plan schema")
     if requested == "all":
         return profiles
     if requested not in profiles:
         raise ValueError(f"profile {requested} is outside the approved plan")
     return (requested,)
+
+
+def validate_profile_pins(plan, root, out):
+    specs = plan["profiles"]
+    for key in ("cli", "outer_verifier"):
+        if len({fixed_hex(p[key]["sha256"]) for p in specs.values()}) != len(specs):
+            raise ValueError(f"each profile requires its own approved {key} executable")
+    if plan["schema"] == POW_PLAN_SCHEMA:
+        if len({fixed_hex(p["recursion"]) for p in specs.values()}) != 1 or len({
+            fixed_hex(p["trusted_params"]["sha256"]) for p in specs.values()
+        }) != 1:
+            raise ValueError("the outer PoW comparison requires matching inner recursion and trusted parameters")
+        # The comparator is part of the approved pair even for single-lane invocations.
+        for spec in specs.values():
+            with tempfile.TemporaryDirectory(prefix=".check-profile-", dir=out) as folder:
+                stage_profile(root, spec, Path(folder))
 
 
 def run(args):
@@ -185,9 +206,7 @@ def run(args):
         raise ValueError("invalid batch number")
     if not re.fullmatch(r"GPU-[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-F]{12}", args.gpu_uuid):
         raise ValueError("expected one physical GPU UUID")
-    for key in ("cli", "outer_verifier"):
-        if len({fixed_hex(p[key]["sha256"]) for p in plan["profiles"].values()}) != 3:
-            raise ValueError(f"each profile requires its own approved {key} executable")
+    validate_profile_pins(plan, root, out)
     with tempfile.TemporaryDirectory(prefix=".common-", dir=out) as folder:
         common = Path(folder)
         for key, filename in (("guest_bin", "app.bin"), ("guest_text", "app.text"), ("witness", "witness.json")):
