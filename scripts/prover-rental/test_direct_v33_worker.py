@@ -24,7 +24,7 @@ class WorkerTests(unittest.TestCase):
         self.args = SimpleNamespace(
             job=root, cli=root / "cli", guest_bin=root / "guest",
             guest_text=root / "text", trusted_params=root / "params",
-            qualification=root / "release.json", output=root / "result.bin", backend="gpu",
+            qualification=root / "release.json", output=root / "result.bin", backend="gpu", rc1_benchmark=False,
         )
         a = self.args
         for path in (a.cli, a.guest_bin, a.guest_text, a.trusted_params, root / "prover-input.json"):
@@ -70,6 +70,23 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual((cwd / "proof.zlib").read_bytes(), b"proof")
             (cwd / "wrap.bin").write_bytes(b"wrap")
 
+    def test_rc1_export_needs_operator_and_qualification_opt_in(self):
+        with patch("direct_v33_worker.subprocess.run", side_effect=self.cli) as cli:
+            self.args.rc1_benchmark = True
+            with self.assertRaisesRegex(ValueError, "proof profiles"):
+                run(self.args)
+            self.release["proof_profile"] = "compact64-wrap22-32-21-benchmark"
+            self.pin()
+            self.args.rc1_benchmark = False
+            with self.assertRaisesRegex(ValueError, "proof profiles"):
+                run(self.args)
+            cli.assert_not_called()
+            self.args.rc1_benchmark = True
+            run(self.args)
+        self.assertEqual(self.calls[1][-3:], [
+            "--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark",
+        ])
+
     def test_require_zero_unrolled_prefix(self):
         for value in (None, False, 1, "0"):
             with self.subTest(value=value), patch("direct_v33_worker.subprocess.run") as cli:
@@ -88,6 +105,7 @@ class WorkerTests(unittest.TestCase):
         with patch("direct_v33_worker.subprocess.run", side_effect=mutate):
             run(self.args)
         self.assertEqual(self.args.output.read_bytes(), b"wrap")
+        self.assertFalse(any(arg.endswith("-benchmark") for arg in self.calls[1]))
 
     def test_death_before_publication_allows_fresh_attempt(self):
         # A genuine SIGKILL during export leaves the private staging directory behind.
@@ -99,6 +117,8 @@ class WorkerTests(unittest.TestCase):
         import sys
         argv = [sys.executable, str(Path(__file__).with_name("direct_v33_worker.py"))]
         for key, value in vars(self.args).items():
+            if value is False:
+                continue
             argv.extend(["--" + key.replace("_", "-"), str(value)])
         self.assertEqual(subprocess.run(argv).returncode, -signal.SIGKILL)
         self.assertFalse(self.args.output.exists())
@@ -106,6 +126,7 @@ class WorkerTests(unittest.TestCase):
         with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
             run(self.args)
         self.assertEqual(self.args.output.read_bytes(), b"wrap")
+        self.assertFalse(any(arg.endswith("-benchmark") for arg in self.calls[1]))
 
     def test_changed_files_rejected_before_cli(self):
         for path in [self.args.job / "manifest.json", self.args.qualification, self.args.guest_bin,

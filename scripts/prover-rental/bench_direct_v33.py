@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from direct_v33_worker import fixed_hex, snapshot
+from direct_v33_worker import RC1_EXPORT_FLAGS, fixed_hex, snapshot
 
 POW_PLAN_SCHEMA = "direct-v33-compact64-pow-qualification-v1"
 
@@ -29,7 +29,7 @@ EXPORT_FLAGS = {
     "7-37": (), "10-37": (), "10-64": ("--compact64-benchmark",),
     "10-37-wrap22": ("--wrap22-benchmark",),
     "10-64-wrap22": ("--wrap22-benchmark", "--compact64-benchmark"),
-    "10-64-pow32-21-wrap22": ("--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark"),
+    "10-64-pow32-21-wrap22": RC1_EXPORT_FLAGS,
 }
 TIMING = re.compile(
     r"proving stages took (\d+) ms \(base (\d+) ms, unrolled (\[[\d, ]*\]) ms, "

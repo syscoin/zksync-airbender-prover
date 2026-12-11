@@ -21,8 +21,7 @@ runtime hash, verification key hash, statement and witness digest. The qualifica
 binds the native genesis, edge and settlement chain IDs, protocol, guest BIN and
 TEXT, trusted parameters and fixed recursion hash. The worker requires an integer
 `unrolled_prefix` of zero and sets `RECURSION_UNROLLED_LAYERS=0` for proving.
-The operator must check the
-deployment pins against the intended installation. No chain query occurs here.
+Check the deployment pins against the intended installation. No chain query occurs here.
 The full job manifest digest is the authorization boundary for the batch statement.
 
 Place the output in a private operator-owned directory on a POSIX filesystem
@@ -39,3 +38,10 @@ witness. Remove it after confirming its worker and child processes have exited.
 Existing output is preserved and reported as an error, including on a retry
 after successful publication. Reconcile it against the original job before
 submission. This command performs no rental or broadcast.
+
+
+For offline RC1 rehearsal, use `--rc1-benchmark` with the approved
+`proof_profile` value `compact64-wrap22-32-21-benchmark`. Both selections are
+required before proving. The CLI build must enable `AB_V33_WRAP22_BENCH`,
+`AB_V33_COMPACT64_BENCH` and `AB_V33_POW32_21_BENCH`. Keep this experimental
+calldata out of production submission.

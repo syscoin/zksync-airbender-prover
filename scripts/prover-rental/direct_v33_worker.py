@@ -10,6 +10,9 @@ import stat
 import subprocess
 import tempfile
 
+RC1_PROFILE = "compact64-wrap22-32-21-benchmark"
+RC1_EXPORT_FLAGS = ("--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark")
+
 
 def fixed_hex(value, size=32):
     if not isinstance(value, str) or not re.fullmatch(
@@ -83,6 +86,9 @@ def run(args):
         job = json.loads((stage / "manifest.json").read_bytes())
         release = json.loads((stage / "qualification.json").read_bytes())
         number = check_job(job, release)
+        expected = RC1_PROFILE if args.rc1_benchmark else "release"
+        if release.get("proof_profile", "release") != expected:
+            raise ValueError("worker and qualification proof profiles differ")
         for source, filename, digest in (
             (args.job / "prover-input.json", "witness.json", job["worker_json_sha256"]),
             (args.guest_bin, "app.bin", release["guest_bin_sha256"]),
@@ -102,6 +108,7 @@ def run(args):
             cli, "export-nevm-proof", *guest, "--proof", "proof.zlib",
             "--expected-statement", job["public_input"], "--expected-recursion",
             release["recursion_hash"], "--trusted-params", "params.json", "--output", "wrap.bin",
+            *(RC1_EXPORT_FLAGS if args.rc1_benchmark else ()),
         ], cwd=stage, check=True)
         wrap = stage / "wrap.bin"
         with wrap.open("rb") as stream:
@@ -123,6 +130,8 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     for name in ("manifest-sha256", "qualification-sha256"):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--rc1-benchmark", action="store_true",
+                        help="Offline Compact64 wrap22 32/21 qualification only")
     parser.add_argument("--backend", choices=("cpu", "gpu"), default="gpu")
     try:
         run(parser.parse_args())
