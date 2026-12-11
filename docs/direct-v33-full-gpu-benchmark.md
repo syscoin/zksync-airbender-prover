@@ -190,10 +190,14 @@ The verifier never reads this analytical threshold.
 
 Run `python3 scripts/prover-rental/check_compact64_finite.py` to reproduce the
 28 WHIR terms and the early GKR and handoff term as exact fractions. The script
-uses the Proth120 sampler bound 37/2¹²⁸ and a base joint list of 68. The
+uses the Proth120 sampler bound 37/2¹²⁸ and a Compact64 base joint list of 68. The
 28-term mixed Johnson Soundcalc sum gives 85.91 bits for 31/20 under its own
 bounds. Its individual terms and the finite certificate use different agreement
 thresholds and must be aggregated separately. [DKT Lemma 4.3](https://opencryptology.org/2026/2056.pdf) · [WHIR Theorem 5.2](https://opencryptology.org/2024/1586/versions/20260428T172000Z.pdf) · [Pinned Soundcalc](https://github.com/ethereum/soundcalc/blob/2af5e7dfc01e4aef1bc0e544a3b75c1940b1dded/soundcalc/pcs/whir.py)
+
+For the published 72-opening research schedule, the same finite ledger gives **98.01082 bits** at batching/external work 32/20.
+Raising only its four OOD work settings from 11/9/6/3 to 16/14/11/8 gives **100.38947 bits** with revised interpolation supports.
+Both numerical cases use a base joint list of 57. Their nominal outer nonce totals are 13,186,894,408 and 13,186,976,000 respectively, below the measured Compact64 schedule’s nominal 31,686,656,000. Both 72-opening layouts project to 123,834 raw bytes because the four nonces retain their widths. With the pinned mixed Johnson bounds and the same sampler, summing the 28 PCS terms gives 96.27928 and 96.61889 bits respectively. Both 72-opening cases remain unmeasured.
 
 The finite calculation assumes that the constrained WHIR and GKR checks implement
 the modeled relations and that work can be charged at each modeled transcript
