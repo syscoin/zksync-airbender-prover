@@ -19,7 +19,9 @@ the trusted operator. Approve the Era `syscoin-direct-gkr-genesis-v1` qualificat
 digest independently. The manifest authenticates deployment-specific addresses,
 runtime hash, verification key hash, statement and witness digest. The qualification
 binds the native genesis, edge and settlement chain IDs, protocol, guest BIN and
-TEXT, trusted parameters and fixed recursion hash. The operator must check the
+TEXT, trusted parameters and fixed recursion hash. The worker requires an integer
+`unrolled_prefix` of zero and sets `RECURSION_UNROLLED_LAYERS=0` for proving.
+The operator must check the
 deployment pins against the intended installation. No chain query occurs here.
 The full job manifest digest is the authorization boundary for the batch statement.
 

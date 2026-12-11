@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -29,7 +30,7 @@ class WorkerTests(unittest.TestCase):
         for path in (a.cli, a.guest_bin, a.guest_text, a.trusted_params, root / "prover-input.json"):
             path.write_bytes(path.name.encode())
         self.release = dict(schema="syscoin-direct-gkr-genesis-v1", protocol="0.33.2",
-                            edge_chain_id=31337, settlement_chain_id=31338,
+                            edge_chain_id=31337, settlement_chain_id=31338, unrolled_prefix=0,
                             native_genesis="11" * 32, guest_bin_sha256=digest(a.guest_bin),
                             guest_text_sha256=digest(a.guest_text),
                             trusted_params_sha256=digest(a.trusted_params),
@@ -51,10 +52,11 @@ class WorkerTests(unittest.TestCase):
         manifest.write_text(json.dumps(self.job))
         self.args.manifest_sha256 = digest(manifest)
 
-    def cli(self, argv, cwd, check):
+    def cli(self, argv, cwd, check, env=None):
         self.assertTrue(check)
         self.calls.append(argv)
         if argv[1] == "prove":
+            self.assertEqual(env["RECURSION_UNROLLED_LAYERS"], "0")
             self.assertEqual(argv[argv.index("--target") + 1], "l1")
             self.assertEqual(argv[argv.index("--batch-id") + 1], "6")
             self.assertEqual(argv[argv.index("--backend") + 1], self.args.backend)
@@ -68,11 +70,21 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual((cwd / "proof.zlib").read_bytes(), b"proof")
             (cwd / "wrap.bin").write_bytes(b"wrap")
 
+    def test_require_zero_unrolled_prefix(self):
+        for value in (None, False, 1, "0"):
+            with self.subTest(value=value), patch("direct_v33_worker.subprocess.run") as cli:
+                self.release["unrolled_prefix"] = value
+                self.pin()
+                with self.assertRaisesRegex(ValueError, "zero-unrolled"):
+                    run(self.args)
+                cli.assert_not_called()
+
+    @patch.dict(os.environ, RECURSION_UNROLLED_LAYERS="1")
     def test_mutation_after_snapshot_preserves_worker_inputs(self):
-        def mutate(argv, cwd, check):
+        def mutate(argv, cwd, check, **kwargs):
             self.args.guest_text.write_bytes(b"changed")
             self.assertEqual((cwd / "app.text").read_bytes(), b"text")
-            return self.cli(argv, cwd, check)
+            return self.cli(argv, cwd, check, **kwargs)
         with patch("direct_v33_worker.subprocess.run", side_effect=mutate):
             run(self.args)
         self.assertEqual(self.args.output.read_bytes(), b"wrap")
@@ -114,8 +126,8 @@ class WorkerTests(unittest.TestCase):
         cli.assert_not_called()
 
     def test_export_failure_and_competing_publication(self):
-        def competing(argv, cwd, check):
-            self.cli(argv, cwd, check)
+        def competing(argv, cwd, check, **kwargs):
+            self.cli(argv, cwd, check, **kwargs)
             if argv[1] == "export-nevm-proof":
                 self.args.output.write_bytes(b"winner")
         with patch("direct_v33_worker.subprocess.run", side_effect=competing):
@@ -127,8 +139,8 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 2)
 
     def test_export_error_keeps_output_absent(self):
-        def failing(argv, cwd, check):
-            self.cli(argv, cwd, check)
+        def failing(argv, cwd, check, **kwargs):
+            self.cli(argv, cwd, check, **kwargs)
             if argv[1] == "export-nevm-proof":
                 raise subprocess.CalledProcessError(1, argv)
         with patch("direct_v33_worker.subprocess.run", side_effect=failing):

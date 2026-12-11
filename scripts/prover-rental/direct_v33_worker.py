@@ -45,6 +45,8 @@ def check_job(job, release):
         raise ValueError("unknown server job schema")
     if release["schema"] != "syscoin-direct-gkr-genesis-v1":
         raise ValueError("unknown Era qualification schema")
+    if type(release.get("unrolled_prefix")) is not int or release["unrolled_prefix"] != 0:
+        raise ValueError("expected the zero-unrolled NEVM recursion profile")
     batch = job["batch"]
     number = positive_uint(batch["batch_number"])
     prior = job["previous"]["batch_number"]
@@ -89,12 +91,13 @@ def run(args):
         ):
             snapshot(source, stage / filename, digest)
         guest = ["--bin", "app.bin", "--text", "app.text"]
+        # Automatic recursion can select a different identity for larger batches.
         subprocess.run([
             cli, "prove", *guest, "--target", "l1", "--backend", args.backend,
             "--soundness-mode", release["soundness_mode"], "--batch-id", str(number),
             "--input-type", "prover-input-json", "--input-file", "witness.json",
             "--output-dir", ".", "--output-file", "proof.zlib",
-        ], cwd=stage, check=True)
+        ], cwd=stage, check=True, env=dict(os.environ, RECURSION_UNROLLED_LAYERS="0"))
         subprocess.run([
             cli, "export-nevm-proof", *guest, "--proof", "proof.zlib",
             "--expected-statement", job["public_input"], "--expected-recursion",
