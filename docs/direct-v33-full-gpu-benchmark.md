@@ -169,8 +169,22 @@ four-payment fixture. Its signed 118,757-byte EIP-1559 transaction passed
 the stock sysgeth pool size check and consumed 5,154,938 gas in an in-memory
 Liberty state at chain 57 block 975316. The Era adapter recorded the expected
 statement. Switching its constructor to the public 5757 recursion identity made
-the same signed transaction revert. The retuned profile needs its own proof,
-timing and signed Liberty receipt before results can be compared.
+the same signed transaction revert.
+
+The same signed bytes also succeeded in a fresh Liberty state with the
+independently generated 32/21 runtime from Airbender `2d5ebbd7`. The archived
+31/20 proof already satisfies both higher nonce thresholds. Its receipt used
+5,154,938 gas, emitted the matching Era verification event and recorded the
+expected statement. Substituting the public 5757 recursion identity produced
+status zero and left the statement unrecorded. These runs exercise the private
+four-payment statement. Fresh 32/21 GPU proving time and peak memory remain
+unmeasured. [Airbender comparison source](https://github.com/syscoin/zksync-airbender/commit/2d5ebbd74e5e2cc45dde822a1d4067506f771035)
+
+| 32/21 qualification artifact | SHA-256 |
+|---|---|
+| CUDA CLI | `04f76279ba3802d643bb0380634da818efec657c3939c90417f887c2ad81649b` |
+| Independent verifier package | `e00188f0b66749267a7f9525d4662e6d813008c5779745fd6135aa651a693975` |
+| Offline Liberty receipt and harness archive | `c085d7073a2bf06717110619e310e089cd47ebc0df0fb63cab516908e77e38d1` |
 
 ### Finite outer soundness calculation
 
