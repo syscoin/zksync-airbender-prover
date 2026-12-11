@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from direct_v33_worker import RC1_EXPORT_FLAGS, fixed_hex, snapshot
+from direct_v33_worker import RC1_EXPORT_FLAGS, check_cli, fixed_hex, snapshot
 
 POW_PLAN_SCHEMA = "direct-v33-compact64-pow-qualification-v1"
 
@@ -187,9 +187,11 @@ def validate_profile_pins(plan, root, out):
         }) != 1:
             raise ValueError("the outer PoW comparison requires matching inner recursion and trusted parameters")
         # The comparator is part of the approved pair even for single-lane invocations.
-        for spec in specs.values():
+        for name, spec in specs.items():
             with tempfile.TemporaryDirectory(prefix=".check-profile-", dir=out) as folder:
-                stage_profile(root, spec, Path(folder))
+                stage = Path(folder)
+                stage_profile(root, spec, stage)
+                check_cli(str(stage / "cli"), "gpu", EXPORT_FLAGS[name], stage)
 
 
 def run(args):

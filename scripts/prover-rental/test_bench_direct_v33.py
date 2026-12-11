@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from bench_direct_v33 import (
     EXPORT_FLAGS, POW_PLAN_SCHEMA, VERIFIER_PROFILES, selected_profiles, stage_asset, stage_times,
@@ -81,7 +82,13 @@ class BenchmarkTests(unittest.TestCase):
         plan = {"schema": POW_PLAN_SCHEMA, "profiles": specs}
         self.assertEqual(selected_profiles(plan, "all"), keys)
         self.assertEqual(selected_profiles(plan, keys[0]), (keys[0],))
-        validate_profile_pins(plan, self.root, self.root)
+        with patch("bench_direct_v33.check_cli") as check:
+            validate_profile_pins(plan, self.root, self.root)
+            self.assertEqual([c.args[1:3] for c in check.call_args_list],
+                             [("gpu", EXPORT_FLAGS[key]) for key in keys])
+            check.side_effect = subprocess.CalledProcessError(2, "check-nevm-profile")
+            with self.assertRaises(subprocess.CalledProcessError):
+                validate_profile_pins(plan, self.root, self.root)
         for field in ("cli", "outer_verifier"):
             with self.subTest(field=field):
                 original = specs[keys[1]][field]
@@ -94,7 +101,7 @@ class BenchmarkTests(unittest.TestCase):
             validate_profile_pins(plan, self.root, self.root)
         specs[keys[1]]["recursion"] = specs[keys[0]]["recursion"]
         (self.root / keys[1]).write_bytes(b"substituted CLI")
-        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+        with patch("bench_direct_v33.check_cli"), self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             validate_profile_pins(plan, self.root, self.root)
         del specs[keys[1]]
         with self.assertRaisesRegex(ValueError, "approved profiles"):

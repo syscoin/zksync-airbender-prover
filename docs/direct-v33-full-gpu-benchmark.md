@@ -162,8 +162,10 @@ payment witness, trusted parameters, recursion hash, GPU and memory preset.
 Build both runtimes with `AB_V33_WRAP22_BENCH=1` and `AB_V33_COMPACT64_BENCH=1`.
 Set `AB_V33_POW32_21_BENCH=1` for the second build only. Pin each CLI and
 its independently generated verifier in the approved plan. Stage both profiles
-even when specifying one with `--profile`. The runner adds
-`--pow32-21-benchmark` to the retuned export alongside the two existing flags.
+even when specifying one with `--profile`. Before timing either run, the runner
+checks both staged CLI digests and calls `check-nevm-profile --backend gpu` on
+each build. Only the 32/21 build receives `--pow32-21-benchmark` at this step
+and at export. Rebuild older CLIs that lack this command.
 
 The measured 31/20 control used a 118,642-byte raw proof from the private
 four-payment fixture. Its signed 118,757-byte EIP-1559 transaction passed

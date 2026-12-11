@@ -55,6 +55,10 @@ class WorkerTests(unittest.TestCase):
     def cli(self, argv, cwd, check, env=None):
         self.assertTrue(check)
         self.calls.append(argv)
+        if argv[1] == "check-nevm-profile":
+            self.assertEqual(argv[2:4], ["--backend", self.args.backend])
+            return
+        self.assertNotIn("AB_PESSIMISTIC_L1_WHIR_SCHEDULE", env)
         if argv[1] == "prove":
             self.assertEqual(env["RECURSION_UNROLLED_LAYERS"], "0")
             self.assertEqual(argv[argv.index("--target") + 1], "l1")
@@ -83,9 +87,24 @@ class WorkerTests(unittest.TestCase):
             cli.assert_not_called()
             self.args.rc1_benchmark = True
             run(self.args)
-        self.assertEqual(self.calls[1][-3:], [
+        self.assertEqual([cmd[1] for cmd in self.calls], ["check-nevm-profile", "prove", "export-nevm-proof"])
+        self.assertEqual(self.calls[0][4:], self.calls[-1][-3:])
+        self.assertEqual(self.calls[0][4:], [
             "--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark",
         ])
+
+    def test_wrong_cli_stops_before_proving(self):
+        for rc1 in (False, True):
+            self.args.rc1_benchmark = rc1
+            self.release["proof_profile"] = "compact64-wrap22-32-21-benchmark" if rc1 else "release"
+            self.pin()
+            with self.subTest(rc1=rc1), patch("direct_v33_worker.subprocess.run") as cli:
+                cli.side_effect = subprocess.CalledProcessError(2, "check-nevm-profile")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run(self.args)
+                cli.assert_called_once()
+                self.assertEqual(cli.call_args.args[0][1], "check-nevm-profile")
+                self.assertFalse(self.args.output.exists())
 
     def test_require_zero_unrolled_prefix(self):
         for value in (None, False, 1, "0"):
@@ -96,7 +115,7 @@ class WorkerTests(unittest.TestCase):
                     run(self.args)
                 cli.assert_not_called()
 
-    @patch.dict(os.environ, RECURSION_UNROLLED_LAYERS="1")
+    @patch.dict(os.environ, RECURSION_UNROLLED_LAYERS="1", AB_PESSIMISTIC_L1_WHIR_SCHEDULE="other")
     def test_mutation_after_snapshot_preserves_worker_inputs(self):
         def mutate(argv, cwd, check, **kwargs):
             self.args.guest_text.write_bytes(b"changed")
@@ -105,12 +124,13 @@ class WorkerTests(unittest.TestCase):
         with patch("direct_v33_worker.subprocess.run", side_effect=mutate):
             run(self.args)
         self.assertEqual(self.args.output.read_bytes(), b"wrap")
-        self.assertFalse(any(arg.endswith("-benchmark") for arg in self.calls[1]))
+        self.assertEqual(self.calls[0][4:], [])
+        self.assertFalse(any(arg.endswith("-benchmark") for arg in self.calls[-1]))
 
     def test_death_before_publication_allows_fresh_attempt(self):
         # A genuine SIGKILL during export leaves the private staging directory behind.
         self.args.cli.write_text(
-            "#!/bin/sh\nif [ \"$1\" = prove ]; then touch proof.zlib; exit 0; fi\n"
+            "#!/bin/sh\n[ \"$1\" = check-nevm-profile ] && exit 0\nif [ \"$1\" = prove ]; then touch proof.zlib; exit 0; fi\n"
             "echo partial > wrap.bin\nkill -KILL \"$PPID\"\n"
         )
         self.args.cli.chmod(0o700)
@@ -126,7 +146,8 @@ class WorkerTests(unittest.TestCase):
         with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
             run(self.args)
         self.assertEqual(self.args.output.read_bytes(), b"wrap")
-        self.assertFalse(any(arg.endswith("-benchmark") for arg in self.calls[1]))
+        self.assertEqual(self.calls[0][4:], [])
+        self.assertFalse(any(arg.endswith("-benchmark") for arg in self.calls[-1]))
 
     def test_changed_files_rejected_before_cli(self):
         for path in [self.args.job / "manifest.json", self.args.qualification, self.args.guest_bin,
@@ -157,7 +178,7 @@ class WorkerTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 run(self.args)
         self.assertEqual(self.args.output.read_bytes(), b"winner")
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(self.calls), 3)
 
     def test_export_error_keeps_output_absent(self):
         def failing(argv, cwd, check, **kwargs):

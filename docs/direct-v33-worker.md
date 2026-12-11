@@ -1,7 +1,7 @@
 # Sealed direct-v33 proving jobs
 
 An operator can run one server schema-1 job using the GKR Airbender CLI with
-`prove` and `export-nevm-proof` support. Use a trusted CLI installation built
+`check-nevm-profile`, `prove` and `export-nevm-proof` support. Use a trusted CLI built
 from the Airbender revision approved for this deployment. A GPU build is required
 for the default backend. Use `--backend cpu` for a CPU run.
 
@@ -26,7 +26,12 @@ The full job manifest digest is the authorization boundary for the batch stateme
 
 Place the output in a private operator-owned directory on a POSIX filesystem
 supporting hard links and directory fsync. Inputs are streamed into a private
-staging directory and verified before either prover invocation. The exporter
+staging directory and verified before proving. The worker first checks the
+compiled benchmark flags and backend with `check-nevm-profile`. Older CLIs
+or mismatched builds stop here. This check runs without a proof or GPU and
+does not test device availability. The worker removes the
+`AB_PESSIMISTIC_L1_WHIR_SCHEDULE` override for proving and export. The exporter
+checks the same profile again before opening the proof. It
 checks the compression proof, release recursion identity and wrap registers. A
 successful run publishes raw wrap calldata atomically. Final wrap verification
 takes place on NEVM. Dispatch, Sentry identity, payment credit and transaction
@@ -44,4 +49,9 @@ For offline RC1 rehearsal, use `--rc1-benchmark` with the approved
 `proof_profile` value `compact64-wrap22-32-21-benchmark`. Both selections are
 required before proving. The CLI build must enable `AB_V33_WRAP22_BENCH`,
 `AB_V33_COMPACT64_BENCH` and `AB_V33_POW32_21_BENCH`. Keep this experimental
-calldata out of production submission.
+calldata out of production submission. Before renting a GPU, check the RC1
+binary directly with the same flags the worker will use.
+
+```sh
+cli check-nevm-profile --backend gpu --wrap22-benchmark --compact64-benchmark --pow32-21-benchmark
+```

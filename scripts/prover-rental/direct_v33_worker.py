@@ -74,6 +74,10 @@ def check_job(job, release):
     return number
 
 
+def check_cli(cli, backend, flags, stage):
+    subprocess.run([cli, "check-nevm-profile", "--backend", backend, *flags], cwd=stage, check=True)
+
+
 def run(args):
     output = args.output.absolute()
     cli = str(args.cli.resolve(strict=True))
@@ -96,6 +100,11 @@ def run(args):
             (args.trusted_params, "params.json", release["trusted_params_sha256"]),
         ):
             snapshot(source, stage / filename, digest)
+        flags = RC1_EXPORT_FLAGS if args.rc1_benchmark else ()
+        check_cli(cli, args.backend, flags, stage)
+        # A sealed job must use the schedule compiled into the matching binary.
+        env = os.environ.copy()
+        env.pop("AB_PESSIMISTIC_L1_WHIR_SCHEDULE", None)
         guest = ["--bin", "app.bin", "--text", "app.text"]
         # Automatic recursion can select a different identity for larger batches.
         subprocess.run([
@@ -103,13 +112,13 @@ def run(args):
             "--soundness-mode", release["soundness_mode"], "--batch-id", str(number),
             "--input-type", "prover-input-json", "--input-file", "witness.json",
             "--output-dir", ".", "--output-file", "proof.zlib",
-        ], cwd=stage, check=True, env=dict(os.environ, RECURSION_UNROLLED_LAYERS="0"))
+        ], cwd=stage, check=True, env=dict(env, RECURSION_UNROLLED_LAYERS="0"))
         subprocess.run([
             cli, "export-nevm-proof", *guest, "--proof", "proof.zlib",
             "--expected-statement", job["public_input"], "--expected-recursion",
             release["recursion_hash"], "--trusted-params", "params.json", "--output", "wrap.bin",
-            *(RC1_EXPORT_FLAGS if args.rc1_benchmark else ()),
-        ], cwd=stage, check=True)
+            *flags,
+        ], cwd=stage, check=True, env=env)
         wrap = stage / "wrap.bin"
         with wrap.open("rb") as stream:
             if not os.fstat(stream.fileno()).st_size:
