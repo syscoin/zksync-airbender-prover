@@ -150,7 +150,7 @@ python3 scripts/prover-rental/bench_direct_v33.py \
 ## Compare Compact64 batching and external challenge work
 
 Use schema `direct-v33-compact64-pow-qualification-v1` with exactly two keys.
-The measured Compact64 profile uses 31/20. The 32/21 retune is optional.
+The control uses 31/20 and the retuned profile uses 32/21.
 Both use the 2²²-row, four-way packed, 64-opening wrap. Use the same guest,
 payment witness, trusted parameters, recursion hash, GPU and memory preset.
 
@@ -177,9 +177,8 @@ independently generated 32/21 runtime from Airbender `2d5ebbd7`. The archived
 31/20 proof already satisfies both higher nonce thresholds. Its receipt used
 5,154,938 gas, emitted the matching Era verification event and recorded the
 expected statement. Substituting the public 5757 recursion identity produced
-status zero and left the statement unrecorded. These runs exercise the private
-four-payment statement. Fresh 32/21 GPU proving time and peak memory remain
-unmeasured. [Airbender comparison source](https://github.com/syscoin/zksync-airbender/commit/2d5ebbd74e5e2cc45dde822a1d4067506f771035)
+status zero and left the statement unrecorded. The paired GPU comparison below
+generated fresh proofs for each setting. [Airbender comparison source](https://github.com/syscoin/zksync-airbender/commit/2d5ebbd74e5e2cc45dde822a1d4067506f771035)
 
 | 32/21 qualification artifact | SHA-256 |
 |---|---|
@@ -192,6 +191,58 @@ adapter creation code, four original receipt records and a Go replay that recove
 the sender from the signature. Its README gives the commands for the pinned
 sysgeth commit. The replay runs in memory and requires no wallet or GPU.
 [Download the Compact64 Liberty replay](fixtures/compact64-liberty-replay-v1.tar.gz?raw=1)
+
+### Paired GPU comparison on private four-payment batches
+
+Use 32/21 for the next Compact64 qualification. Over 49 four-payment batches,
+it added 0.175 seconds to a 22.884-second mean warm proof and reached the same
+sampled peak VRAM. The higher work thresholds raise the revised conditional
+classical outer bound from 100.114 to 100.190 bits.
+
+The RTX 5090 proved four native PQ Frame payments per batch on L2 31337 with
+private settlement chain ID 31338. Varying the simulated block spacing produced
+distinct statements while keeping the payment mix and guest fixed. Guest executions
+spanned 47,008,912–47,008,970 cycles. Both settings used the same card, the `21gib` preset, ten inner BLAKE2s rounds, 32-byte Merkle
+digests, and 64 outer queries split 19/17/12/9/7. The timed CUDA builds were
+`d7275d15` (31/20) and `2d5ebbd7` (32/21). [Measurement ledger](fixtures/compact64-paired-gpu-2026-12-11.json)
+
+Warm time runs from closing one complete proof artifact to closing the next in
+the same GPU `prove-batch` process. The primary series measured each
+statement twice per setting. The holdout used fresh statements and an execution order fixed
+before timing, with one observation per setting. Each statement gets equal weight in
+the pooled estimate. The 95% intervals resample whole statement pairs 20,000 times and describe
+variation within this workload on this card.
+
+| Warm four-payment batches | Distinct statements | Observations per setting | 31/20, s | 32/21, s | Change (95% interval) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Primary | 21 | 42 | 22.827 | 23.013 | +0.81% (-2.57% to +4.41%) |
+| Holdout | 28 | 28 | 22.926 | 23.092 | +0.73% (-2.22% to +3.79%) |
+| Pooled | 49 | 70 | 22.884 | 23.058 | +0.76% (-1.48% to +3.08%) |
+
+Device-wide memory sampled every 50 ms peaked at 22,184 MiB for both settings. Peak host RSS was
+46.34 and 46.33 GiB, respectively. Across 11 worker starts per setting, mean time to the first
+completed proof was 42.84 and 42.65 seconds. Timings exclude export and settlement.
+
+All 168 exported proofs were 118,642 bytes. The 98 distinct statement/profile pairs each passed
+their matching Era verifier and recorded the independently derived statement on in-memory NEVM
+Liberty at chain 57, block 975316. Replaying the same signed transaction with the public 5757
+recursion identity reverted and left the statement unrecorded in all 98 cases. Across repeated
+replays, signed type-2 transactions occupied 118,756–118,757 bytes. Each of the 98 archived
+representative transactions occupied 118,757 bytes. Successful receipts used 5,149,534–5,159,135
+gas at 31/20 and 5,149,534–5,157,786 at 32/21. Re-execution of the 98 archived signed envelopes
+reproduced both receipts for each. The paired Liberty replay archive SHA-256 is
+`4eabd9a15a24a3affe38a31c07a97cd75e5fde15a402eaccd8a429612452bf06`.
+[Liberty source](https://github.com/syscoin/go-ethereum/tree/8b32566e0c4305dcaf07c1753e9f336db4a25d88)
+
+The subsequent ROM subword table correction was checked separately on the same card.
+The corrected 32/21 CLI at `b84a6316` proved the original four-payment fixture in
+51.56 seconds from a cold process, with 22,186 MiB sampled peak VRAM. Its 118,642-byte
+output had the same SHA-256 as the original fixture’s proof. Its matching Liberty
+receipt consumed 5,154,938 gas and recorded the statement. The public 5757 recursion
+control reverted with an empty statement registry. The CUDA table check
+covered all 12,582,912 valid rows plus 24 signed/unsigned subword lookups in each
+of BabyBear and Proth120, with zero mismatches. The paired timing table uses the
+earlier commits. [ROM correction](https://github.com/syscoin/zksync-airbender/commit/b84a63161bcd9d4ad2850b9685aea5607e19ee0b)
 
 ### Finite outer soundness calculation
 
