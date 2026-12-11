@@ -171,3 +171,32 @@ Liberty state at chain 57 block 975316. The Era adapter recorded the expected
 statement. Switching its constructor to the public 5757 recursion identity made
 the same signed transaction revert. The retuned profile needs its own proof,
 timing and signed Liberty receipt before results can be compared.
+
+### Finite outer soundness calculation
+
+For the measured 31/20 verifier, a tighter finite interpolation certificate gives
+**100.11362 conditional classical outer bits**. It uses the same four-way packing,
+64 openings and PoW schedule as the measured GPU run. The fourth oracle has a
+domain of 2³² elements. Changing the agreement threshold used in the analysis
+from 19,571,104 to 17,711,840 lowers its query error and raises its initial list
+bound from 346 to 424. Recounting the interpolation constraints and charging the
+larger list to each affected term leaves 7.57% of the target error budget.
+The verifier never reads this analytical threshold.
+
+| Batching / external work | Original certificate (bits) | Revised certificate (bits) |
+|---|---:|---:|
+| 31 / 20 | 99.93383 | 100.11362 |
+| 32 / 21 | 100.00094 | 100.18988 |
+
+Run `python3 scripts/prover-rental/check_compact64_finite.py` to reproduce the
+28 WHIR terms and the early GKR and handoff term as exact fractions. The script
+uses the Proth120 sampler bound 37/2¹²⁸ and a base joint list of 68. The
+28-term mixed Johnson Soundcalc sum gives 85.91 bits for 31/20 under its own
+bounds. Its individual terms and the finite certificate use different agreement
+thresholds and must be aggregated separately. [DKT Lemma 4.3](https://opencryptology.org/2026/2056.pdf) · [WHIR Theorem 5.2](https://opencryptology.org/2024/1586/versions/20260428T172000Z.pdf) · [Pinned Soundcalc](https://github.com/ethereum/soundcalc/blob/2af5e7dfc01e4aef1bc0e544a3b75c1940b1dded/soundcalc/pcs/whir.py)
+
+The finite calculation assumes that the constrained WHIR and GKR checks implement
+the modeled relations and that work can be charged at each modeled transcript
+prefix. Whole-proof security also requires Fiat–Shamir composition, hash binding,
+inner recursion and binding to the settlement statement. Quantum soundness
+requires a separate analysis.
