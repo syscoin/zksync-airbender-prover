@@ -44,6 +44,28 @@ Existing output is preserved and reported as an error, including on a retry
 after successful publication. Reconcile it against the original job before
 submission. This command performs no rental or broadcast.
 
+## Concurrent pickup
+
+Replace `--job` and `--manifest-sha256` with `--pick /jobs` and set
+`--output /results` to an existing private directory shared by the workers.
+Run one process per GPU using `CUDA_VISIBLE_DEVICES`. Only the trusted server
+may write the job directory. Its active markers authorize manifest digests.
+Keep the independent qualification pin. Both filesystems must support shared
+advisory `flock` locks across all participants.
+
+Workers poll once a second when idle. They take available batches in numeric
+order, skipping busy slots and existing results. Keep the 256 reusable slot
+files in place. Process exit releases a claim. The worker checks that the
+server still holds its generation lock and the job is still active before
+proving and again before publishing. After a restart only the new generation
+supplies work. Reconcile `<qualification-sha256>-<manifest-sha256>.bin`
+against the current assignment before submitting it.
+
+This path exports one NEVM wrap per batch. Workers can finish out of order
+while the server consumes finalized receipts in order. Native proof settlement
+and cross-batch aggregation are outside this worker's scope.
+
+## Offline rehearsal
 
 For offline RC1 rehearsal, use `--rc1-benchmark` with the approved
 `proof_profile` value `compact64-wrap22-32-21-benchmark`. Both selections are

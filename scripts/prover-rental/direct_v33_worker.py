@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Prove one sealed direct-v33 job and publish its raw NEVM wrap calldata."""
+"""Prove sealed direct-v33 jobs and publish their raw NEVM wrap calldata."""
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -9,7 +10,9 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 
+MAX_WINDOW = 256
 RC1_PROFILE = "compact64-wrap22-32-21-benchmark"
 RC1_EXPORT_FLAGS = ("--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark")
 
@@ -78,7 +81,7 @@ def check_cli(cli, backend, flags, stage):
     subprocess.run([cli, "check-nevm-profile", "--backend", backend, *flags], cwd=stage, check=True)
 
 
-def run(args):
+def run(args, current=lambda: True):
     output = args.output.absolute()
     cli = str(args.cli.resolve(strict=True))
     if os.path.lexists(output):
@@ -106,6 +109,8 @@ def run(args):
         env = os.environ.copy()
         env.pop("AB_PESSIMISTIC_L1_WHIR_SCHEDULE", None)
         guest = ["--bin", "app.bin", "--text", "app.text"]
+        if not current():
+            return
         # Automatic recursion can select a different identity for larger batches.
         subprocess.run([
             cli, "prove", *guest, "--target", "l1", "--backend", args.backend,
@@ -124,6 +129,8 @@ def run(args):
             if not os.fstat(stream.fileno()).st_size:
                 raise ValueError("export produced empty wrap calldata")
             os.fsync(stream.fileno())
+        if not current():
+            return
         # A competing worker can win publication between the initial check and this link.
         os.link(wrap, output)
         directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -133,17 +140,79 @@ def run(args):
             os.close(directory)
 
 
+def pick(args):
+    active = args.pick / "active"
+    try:
+        generation = active.read_text("ascii")
+        if not re.fullmatch(r"\.active-[A-Za-z0-9]+", generation):
+            raise ValueError("invalid server queue generation")
+        markers = [p for p in (args.pick / generation).iterdir() if not p.name.startswith(".")]
+    except FileNotFoundError:
+        return
+    qualification = fixed_hex(args.qualification_sha256)
+    pending = []
+    for marker in markers:
+        match = re.fullmatch(r"0x[0-9a-f]{64}-[0-9]+-0x[0-9a-fA-F]{40}-([0-9]+)-0x[0-9a-f]{64}", marker.name)
+        if not match:
+            raise ValueError("invalid active job name")
+        pending.append((int(match[1]), marker))
+    for batch, marker in sorted(pending)[:MAX_WINDOW]:
+        try:
+            digest = marker.read_text("ascii")
+        except FileNotFoundError:
+            continue
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("invalid job manifest digest")
+        output = args.output / f"{qualification}-{digest}.bin"
+
+        def current():
+            try:
+                # A crashed node leaves its last marker files behind.
+                with (marker.parent / ".live").open("rb") as live:
+                    try:
+                        fcntl.flock(live, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        return active.read_text("ascii") == generation and marker.read_text("ascii") == digest
+                    return False
+            except FileNotFoundError:
+                return False
+
+        # Reuse lock files across successive windows. Exit releases the claim.
+        with (args.output / f".slot-{batch % MAX_WINDOW}").open("ab") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            if os.path.lexists(output) or not current():
+                continue
+            task = argparse.Namespace(**vars(args))
+            task.job, task.manifest_sha256, task.output = args.pick / marker.name, digest, output
+            run(task, current)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("job", "qualification", "guest-bin", "guest-text", "trusted-params", "cli", "output"):
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--job", type=Path)
+    source.add_argument("--pick", type=Path, metavar="SERVER_SPOOL",
+                        help="Poll a trusted active job window. --output is a shared directory.")
+    parser.add_argument("--manifest-sha256")
+    for name in ("qualification", "guest-bin", "guest-text", "trusted-params", "cli", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
-    for name in ("manifest-sha256", "qualification-sha256"):
-        parser.add_argument("--" + name, required=True)
+    parser.add_argument("--qualification-sha256", required=True)
     parser.add_argument("--rc1-benchmark", action="store_true",
                         help="Offline Compact64 wrap22 32/21 qualification only")
     parser.add_argument("--backend", choices=("cpu", "gpu"), default="gpu")
+    args = parser.parse_args()
+    if (args.job is None) != (args.manifest_sha256 is None):
+        parser.error("--manifest-sha256 is required with --job only")
     try:
-        run(parser.parse_args())
+        if args.job:
+            run(args)
+        else:
+            while True:
+                pick(args)
+                time.sleep(1)
     except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"v33 worker: {error}\n")
 

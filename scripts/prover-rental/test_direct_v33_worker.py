@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 import os
@@ -9,7 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from direct_v33_worker import run
+from direct_v33_worker import pick, run
 
 
 def digest(path):
@@ -62,13 +63,15 @@ class WorkerTests(unittest.TestCase):
         if argv[1] == "prove":
             self.assertEqual(env["RECURSION_UNROLLED_LAYERS"], "0")
             self.assertEqual(argv[argv.index("--target") + 1], "l1")
-            self.assertEqual(argv[argv.index("--batch-id") + 1], "6")
+            number = json.loads((cwd / "manifest.json").read_bytes())["batch"]["batch_number"]
+            self.assertEqual(argv[argv.index("--batch-id") + 1], str(number))
             self.assertEqual(argv[argv.index("--backend") + 1], self.args.backend)
             self.assertEqual((cwd / "witness.json").read_bytes(), b"prover-input.json")
             (cwd / "proof.zlib").write_bytes(b"proof")
         else:
             self.assertEqual(argv[1], "export-nevm-proof")
-            self.assertEqual(argv[argv.index("--expected-statement") + 1], self.job["public_input"])
+            statement = json.loads((cwd / "manifest.json").read_bytes())["public_input"]
+            self.assertEqual(argv[argv.index("--expected-statement") + 1], statement)
             self.assertEqual(argv[argv.index("--expected-recursion") + 1], self.release["recursion_hash"])
             self.assertEqual((cwd / "params.json").read_bytes(), b"params")
             self.assertEqual((cwd / "proof.zlib").read_bytes(), b"proof")
@@ -179,6 +182,80 @@ class WorkerTests(unittest.TestCase):
                 run(self.args)
         self.assertEqual(self.args.output.read_bytes(), b"winner")
         self.assertEqual(len(self.calls), 3)
+
+    def queue(self, *numbers):
+        a = self.args
+        a.output.mkdir()
+        a.pick = a.job
+        q = a.job / ".active-a1"
+        q.mkdir()
+        self.live = (q / ".live").open("wb")
+        self.addCleanup(self.live.close)
+        fcntl.flock(self.live, fcntl.LOCK_EX)
+        (a.pick / "active").write_text(q.name)
+        result = []
+        for n in numbers:
+            statement = f"0x{n:064x}"
+            name = f"0x{'11'*32}-31338-0x{'55'*20}-{n}-{statement}"
+            job = a.pick / name
+            job.mkdir()
+            (job / "prover-input.json").write_bytes(b"prover-input.json")
+            manifest = job / "manifest.json"
+            manifest.write_text(json.dumps(dict(self.job, batch=dict(self.job["batch"], batch_number=n),
+                                               previous=dict(batch_number=n-1), public_input=statement)))
+            (q / name).write_text(digest(manifest))
+            result.append((q / name, a.output / f"{a.qualification_sha256}-{digest(manifest)}.bin"))
+        return result
+
+    def test_skip_active_and_completed_jobs_then_retry_after_exit(self):
+        (_, first), (_, second) = self.queue(9, 10)
+        with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
+            with (self.args.output / ".slot-9").open("ab") as active:
+                fcntl.flock(active, fcntl.LOCK_EX)
+                pick(self.args)
+            self.assertFalse(first.exists())
+            self.assertEqual(second.read_bytes(), b"wrap")
+            pick(self.args)
+            pick(self.args)
+        self.assertEqual(first.read_bytes(), b"wrap")
+        self.assertEqual(len(self.calls), 6)
+
+    def test_restart_or_receipt_retires_inflight_job(self):
+        (marker, output), = self.queue(6)
+
+        def retire(argv, *args, **kwargs):
+            self.cli(argv, *args, **kwargs)
+            if argv[1] == "check-nevm-profile":
+                marker.unlink()
+
+        sha = marker.read_bytes()
+        with patch("direct_v33_worker.subprocess.run", side_effect=retire):
+            pick(self.args)
+        self.assertEqual(len(self.calls), 1)
+        marker.write_bytes(sha)
+
+        def restart(argv, *args, **kwargs):
+            self.cli(argv, *args, **kwargs)
+            if argv[1] == "export-nevm-proof":
+                (self.args.pick / "active").write_text(".active-b2")
+
+        with patch("direct_v33_worker.subprocess.run", side_effect=restart):
+            pick(self.args)
+        self.assertFalse(output.exists())
+
+    def test_dead_generation_with_leftover_files_is_idle(self):
+        self.queue(6)
+        self.live.close()
+        with patch("direct_v33_worker.subprocess.run") as cli:
+            pick(self.args)
+            cli.assert_not_called()
+
+    def test_picker_checks_manifest_before_proving(self):
+        (marker, _), = self.queue(6)
+        marker.write_text("ab" * 32)
+        with patch("direct_v33_worker.subprocess.run") as cli, self.assertRaises(ValueError):
+            pick(self.args)
+        cli.assert_not_called()
 
     def test_export_error_keeps_output_absent(self):
         def failing(argv, cwd, check, **kwargs):
