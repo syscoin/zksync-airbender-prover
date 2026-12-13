@@ -10,7 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from direct_v33_worker import pick, run
+from direct_v33_worker import IDLE_SECONDS, pick, run
 
 
 def digest(path):
@@ -195,6 +195,9 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 3)
 
     def queue(self, *numbers):
+        clock = patch("direct_v33_worker.time")
+        self.sleep = clock.start().sleep
+        self.addCleanup(clock.stop)
         a = self.args
         a.output.mkdir()
         a.pick = a.job
@@ -228,7 +231,11 @@ with open('stream.log', 'a', buffering=1) as log:
     print('stop', file=log)
 """)
         a.cli.chmod(0o700)
-        q = a.job / ".active-a1"
+        return self.publish(".active-a1", *numbers)
+
+    def publish(self, generation, *numbers, offset=0):
+        a = self.args
+        q = a.job / generation
         q.mkdir()
         self.live = (q / ".live").open("wb")
         self.addCleanup(self.live.close)
@@ -236,7 +243,7 @@ with open('stream.log', 'a', buffering=1) as log:
         (a.pick / "active").write_text(q.name)
         result = []
         for n in numbers:
-            statement = f"0x{n:064x}"
+            statement = f"0x{n + offset:064x}"
             name = f"0x{'11'*32}-31338-0x{'55'*20}-{n}-{statement}"
             job = a.pick / name
             job.mkdir()
@@ -247,6 +254,58 @@ with open('stream.log', 'a', buffering=1) as log:
             (q / name).write_text(digest(manifest))
             result.append((q / name, a.output / f"{a.qualification_sha256}-{digest(manifest)}"))
         return result
+
+    def test_refill_during_export_and_idle_reuses_prover_without_holding_slots(self):
+        (_, first), (next_job, second), (later, third) = self.queue(3, 5, 8)
+        next_job.rename(next_job.with_name(".next"))
+        later.rename(later.with_name(".later"))
+
+        def refill(argv, *args, **kwargs):
+            self.cli(argv, *args, **kwargs)
+            if argv[1] == "export-native-proof" and not first.exists():
+                next_job.with_name(".next").rename(next_job)
+
+        def poll(seconds):
+            self.assertEqual(seconds, 1)
+            self.assertTrue(second.exists())
+            with (self.args.output / ".slot-5").open("ab") as slot:
+                fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if self.sleep.call_count == IDLE_SECONDS:
+                later.with_name(".later").rename(later)
+
+        self.sleep.side_effect = poll
+        with patch("direct_v33_worker.subprocess.run", side_effect=refill):
+            pick(self.args)
+            pick(self.args)
+        self.assertTrue(third.exists())
+        self.assertEqual(self.sleep.call_count, 2 * IDLE_SECONDS)
+        self.assertEqual((self.args.output / "stream.log").read_text().splitlines(),
+                         ["start", "3", "5", "8", "stop"])
+
+    def test_session_cap_counts_jobs_across_scans(self):
+        (done, first), (next_job, second), (later, third) = self.queue(3, 4, 5)
+        next_job.rename(next_job.with_name(".next"))
+        later.rename(later.with_name(".later"))
+
+        def refill(seconds):
+            if self.sleep.call_count == 1:
+                self.assertTrue(first.exists())
+                done.unlink()
+                next_job.with_name(".next").rename(next_job)
+                later.with_name(".later").rename(later)
+
+        self.sleep.side_effect = refill
+        with patch("direct_v33_worker.MAX_WINDOW", 2), patch(
+            "direct_v33_worker.subprocess.run", side_effect=self.cli
+        ):
+            pick(self.args)
+            self.assertTrue(second.exists())
+            self.assertFalse(third.exists())
+            self.sleep.assert_called_once_with(1)
+            pick(self.args)
+        self.assertTrue(third.exists())
+        self.assertEqual((self.args.output / "stream.log").read_text().splitlines(),
+                         ["start", "3", "4", "stop", "start", "5", "stop"])
 
     def test_skip_active_and_completed_jobs_then_retry_after_exit(self):
         (_, first), (_, second), (_, third) = self.queue(9, 10, 15)
@@ -265,7 +324,9 @@ with open('stream.log', 'a', buffering=1) as log:
                          ["start", "10", "15", "stop", "start", "9", "stop"])
 
     def test_stream_failure_keeps_completed_job_and_releases_claim(self):
-        (_, first), (_, second) = self.queue(3, 11)
+        (_, first), (later, second) = self.queue(3, 11)
+        hidden = later.rename(later.with_name(".next"))
+        self.sleep.side_effect = lambda _: hidden.rename(later) if hidden.exists() else None
         with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
             for error in ("fail", "wrong"):
                 marker = self.args.output / f"{error}-11"
@@ -292,15 +353,22 @@ with open('stream.log', 'a', buffering=1) as log:
             pick(self.args)
         self.assertEqual(len(self.calls), 1)
         marker.write_bytes(sha)
+        replacement = []
 
         def restart(argv, *args, **kwargs):
             self.cli(argv, *args, **kwargs)
-            if argv[1] == "export-native-proof":
-                (self.args.pick / "active").write_text(".active-b2")
+            if argv[1] == "export-native-proof" and not replacement:
+                self.live.close()
+                replacement.extend(self.publish(".active-b2", 6, offset=1))
 
         with patch("direct_v33_worker.subprocess.run", side_effect=restart):
             pick(self.args)
         self.assertFalse(output.exists())
+        (_, new_output), = replacement
+        self.assertEqual(json.loads((new_output / "receipt.json").read_bytes())["public_input"],
+                         f"0x{7:064x}")
+        self.assertEqual((self.args.output / "stream.log").read_text().splitlines(),
+                         ["start", "6", "6", "stop"])
 
     def test_dead_generation_with_leftover_files_is_idle(self):
         self.queue(6)

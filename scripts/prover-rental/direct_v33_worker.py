@@ -13,6 +13,7 @@ import tempfile
 import time
 
 MAX_WINDOW = 256
+IDLE_SECONDS = 5
 
 
 def fixed_hex(value, size=32):
@@ -179,7 +180,20 @@ def pick(args):
         raise ValueError(f"prover exited before acknowledging batch {number}")
 
     try:
-        pick_jobs(args, prove)
+        # Refill from new snapshots, but never keep an unbounded GPU session
+        # under sustained load. An empty queue should not start a prover.
+        remaining = MAX_WINDOW
+        idle = 0
+        while remaining:
+            claimed = pick_jobs(args, prove, remaining)
+            if claimed:
+                remaining -= claimed
+                idle = 0
+            elif process is None or idle >= IDLE_SECONDS or process.poll() is not None:
+                break
+            else:
+                time.sleep(1)
+                idle += 1
     except BaseException:
         if process is not None:
             process.kill()
@@ -191,7 +205,7 @@ def pick(args):
         raise subprocess.CalledProcessError(process.returncode, process.args)
 
 
-def pick_jobs(args, prove):
+def pick_jobs(args, prove, limit):
     active = args.pick / "active"
     try:
         generation = active.read_text("ascii")
@@ -199,7 +213,7 @@ def pick_jobs(args, prove):
             raise ValueError("invalid server queue generation")
         markers = [p for p in (args.pick / generation).iterdir() if not p.name.startswith(".")]
     except FileNotFoundError:
-        return
+        return 0
     qualification = fixed_hex(args.qualification_sha256)
     pending = []
     for marker in markers:
@@ -207,6 +221,7 @@ def pick_jobs(args, prove):
         if not match:
             raise ValueError("invalid active job name")
         pending.append((int(match[1]), marker))
+    claimed = 0
     for batch, marker in sorted(pending)[:MAX_WINDOW]:
         try:
             digest = marker.read_text("ascii")
@@ -240,6 +255,10 @@ def pick_jobs(args, prove):
             task.qualification_sha256 = qualification
             task.job, task.manifest_sha256, task.output = args.pick / marker.name, digest, output
             run(task, current, prove)
+            claimed += 1
+            if claimed == limit:
+                break
+    return claimed
 
 
 def main():

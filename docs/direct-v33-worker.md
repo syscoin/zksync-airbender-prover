@@ -54,12 +54,13 @@ may write the job directory. Its active markers authorize manifest digests.
 Keep the independent qualification pin. Both filesystems must support shared
 advisory `flock` locks across all participants.
 
-The picker requires a CLI with `prove-batch --stream`. It starts one prover
-on the first eligible claim and reuses it for that scan, even across gaps in
-batch numbers. It holds only the current slot and verifies and publishes each
-result before requesting another proof. The prover exits at the end of the
-scan. If it fails, restart the worker to retry unpublished jobs. Completed
-results are preserved.
+The picker requires a CLI with `prove-batch --stream`. It starts a prover on
+the first eligible claim and rescans immediately after processing work. Jobs
+that arrive while proving can reuse the same GPU setup. The picker holds only
+the current slot, checks the pinned inputs on every claim and verifies each
+result before publishing it. Five idle seconds or 256 claims retire the
+prover. The picker keeps polling. If the prover fails, restart the worker to
+retry unpublished jobs. Completed results are preserved.
 
 Workers poll once a second when idle. They take available batches in numeric
 order, skipping busy slots and existing results. Keep the 256 reusable slot
@@ -71,4 +72,6 @@ against the current assignment before submitting it.
 
 Workers may finish out of order. The server consumes finalized receipts in
 order. This picker coordinates trusted local workers and holds no wallet
-credentials. Sentry assignment and payout happen separately.
+credentials. Sentry assignment and payout happen separately. The Runpod
+FRI/SNARK supervisor uses a different job format. Stopping the local prover
+does not cancel a rental.
