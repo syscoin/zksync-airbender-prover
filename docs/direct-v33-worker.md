@@ -54,6 +54,13 @@ may write the job directory. Its active markers authorize manifest digests.
 Keep the independent qualification pin. Both filesystems must support shared
 advisory `flock` locks across all participants.
 
+The picker requires a CLI with `prove-batch --stream`. It starts one prover
+on the first eligible claim and reuses it for that scan, even across gaps in
+batch numbers. It holds only the current slot and verifies and publishes each
+result before requesting another proof. The prover exits at the end of the
+scan. If it fails, restart the worker to retry unpublished jobs. Completed
+results are preserved.
+
 Workers poll once a second when idle. They take available batches in numeric
 order, skipping busy slots and existing results. Keep the 256 reusable slot
 files in place. Process exit releases a claim. The worker checks that the

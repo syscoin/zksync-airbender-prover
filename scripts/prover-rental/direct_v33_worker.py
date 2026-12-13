@@ -86,7 +86,7 @@ def sync_dir(path):
         os.close(directory)
 
 
-def run(args, current=lambda: True):
+def run(args, current=lambda: True, stream=None):
     output = args.output.absolute()
     cli = str(args.cli.resolve(strict=True))
     if os.path.lexists(output):
@@ -116,6 +116,8 @@ def run(args, current=lambda: True):
             return
         if args.artifact:
             snapshot(args.artifact, stage / "proof.zlib", args.artifact_sha256)
+        elif stream is not None:
+            stream(cli, stage, number, release["soundness_mode"], env)
         else:
             subprocess.run([
                 cli, "prove", *guest, "--target", "recursion-unified", "--backend", args.backend,
@@ -155,6 +157,41 @@ def run(args, current=lambda: True):
 
 
 def pick(args):
+    process = None
+
+    def prove(cli, stage, number, mode, env):
+        nonlocal process
+        if process is None:
+            # The CLI loads the pinned guest before acknowledging the first proof.
+            process = subprocess.Popen([
+                cli, "prove-batch", "--stream", "--bin", str(stage / "app.bin"),
+                "--text", str(stage / "app.text"), "--input-type", "prover-input-json",
+                "--target", "recursion-unified", "--soundness-mode", mode, "--backend", args.backend,
+            ], cwd=stage.parent, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        process.stdin.write((json.dumps([number, str(stage)]) + "\n").encode())
+        process.stdin.flush()
+        for line in process.stdout:
+            if line.startswith(b"proof-ready"):
+                if line != f"proof-ready {number}\n".encode():
+                    raise ValueError("unexpected proof acknowledgement")
+                return
+            print(line.decode(errors="replace"), end="")
+        raise ValueError(f"prover exited before acknowledging batch {number}")
+
+    try:
+        pick_jobs(args, prove)
+    except BaseException:
+        if process is not None:
+            process.kill()
+        raise
+    finally:
+        if process is not None:
+            process.communicate()
+    if process is not None and process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, process.args)
+
+
+def pick_jobs(args, prove):
     active = args.pick / "active"
     try:
         generation = active.read_text("ascii")
@@ -200,8 +237,9 @@ def pick(args):
             if os.path.lexists(output) or not current():
                 continue
             task = argparse.Namespace(**vars(args))
+            task.qualification_sha256 = qualification
             task.job, task.manifest_sha256, task.output = args.pick / marker.name, digest, output
-            run(task, current)
+            run(task, current, prove)
 
 
 def main():

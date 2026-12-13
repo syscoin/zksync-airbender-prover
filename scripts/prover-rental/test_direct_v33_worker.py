@@ -198,6 +198,36 @@ class WorkerTests(unittest.TestCase):
         a = self.args
         a.output.mkdir()
         a.pick = a.job
+        a.cli.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+
+argv = sys.argv
+assert argv[1:3] == ['prove-batch', '--stream']
+assert argv[argv.index('--input-type') + 1] == 'prover-input-json'
+assert argv[argv.index('--target') + 1] == 'recursion-unified'
+assert argv[argv.index('--soundness-mode') + 1] == 'ethproofs-soundcalc'
+assert argv[argv.index('--backend') + 1] == 'gpu'
+assert Path(argv[argv.index('--bin') + 1]).read_bytes() == b'guest'
+assert Path(argv[argv.index('--text') + 1]).read_bytes() == b'text'
+assert 'RECURSION_UNROLLED_LAYERS' not in os.environ
+with open('stream.log', 'a', buffering=1) as log:
+    print('start', file=log)
+    for line in sys.stdin:
+        number, path = json.loads(line)
+        stage = Path(path)
+        assert stage.is_absolute() and stage.parent.samefile(Path.cwd())
+        assert json.loads((stage / 'manifest.json').read_bytes())['batch']['batch_number'] == number
+        assert (stage / 'witness.json').read_bytes() == b'prover-input.json'
+        print(number, file=log)
+        (stage / 'proof.zlib').write_bytes(b'proof')
+        if Path(f'fail-{number}').exists():
+            sys.exit(1)
+        print('prover timing')
+        print('proof-ready', number + int(Path(f'wrong-{number}').exists()), flush=True)
+    print('stop', file=log)
+""")
+        a.cli.chmod(0o700)
         q = a.job / ".active-a1"
         q.mkdir()
         self.live = (q / ".live").open("wb")
@@ -219,17 +249,35 @@ class WorkerTests(unittest.TestCase):
         return result
 
     def test_skip_active_and_completed_jobs_then_retry_after_exit(self):
-        (_, first), (_, second) = self.queue(9, 10)
+        (_, first), (_, second), (_, third) = self.queue(9, 10, 15)
         with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
             with (self.args.output / ".slot-9").open("ab") as active:
                 fcntl.flock(active, fcntl.LOCK_EX)
                 pick(self.args)
             self.assertFalse(first.exists())
             self.assertEqual((second / "proof.le32").read_bytes(), b"wire")
+            self.assertEqual(json.loads((third / "receipt.json").read_bytes())["batch_number"], 15)
             pick(self.args)
             pick(self.args)
         self.assertEqual((first / "proof.le32").read_bytes(), b"wire")
         self.assertEqual(len(self.calls), 6)
+        self.assertEqual((self.args.output / "stream.log").read_text().splitlines(),
+                         ["start", "10", "15", "stop", "start", "9", "stop"])
+
+    def test_stream_failure_keeps_completed_job_and_releases_claim(self):
+        (_, first), (_, second) = self.queue(3, 11)
+        with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
+            for error in ("fail", "wrong"):
+                marker = self.args.output / f"{error}-11"
+                marker.touch()
+                with self.assertRaisesRegex(ValueError, "acknowledg"):
+                    pick(self.args)
+                self.assertTrue(first.exists())
+                self.assertFalse(second.exists())
+                marker.unlink()
+            pick(self.args)
+        self.assertTrue(second.exists())
+        self.assertEqual((self.args.output / "stream.log").read_text().splitlines().count("3"), 1)
 
     def test_restart_or_receipt_retires_inflight_job(self):
         (marker, output), = self.queue(6)
