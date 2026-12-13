@@ -1,16 +1,18 @@
 # Sealed direct-v33 proving jobs
 
 An operator can run one server schema-1 job using the GKR Airbender CLI with
-`check-native-profile`, `prove` and `export-native-proof` support. Use a trusted CLI built
-from the Airbender revision approved for this deployment. A GPU build is required
-for the default backend. Use `--backend cpu` for a CPU run.
+`check-native-profile`, `prove` and `export-native-proof` support. Obtain the
+platform-specific CLI and its SHA-256 from the approved Syscoin Airbender
+release. The prover service binaries are separate artifacts. Use a GPU build
+for the default backend or specify `--backend cpu` for CPU verification and proving.
 
 ```sh
 python3 scripts/prover-rental/direct_v33_worker.py \
   --job /jobs/sealed-batch --manifest-sha256 "$APPROVED_JOB_SHA256" \
   --qualification /release/qualification.json --qualification-sha256 "$APPROVED_RELEASE_SHA256" \
   --guest-bin /release/app.bin --guest-text /release/app.text \
-  --trusted-params /release/trusted.json --cli /release/bin/cli \
+  --trusted-params /release/trusted.json \
+  --cli /release/bin/cli --cli-sha256 "$APPROVED_CLI_SHA256" \
   --output /results/batch-result
 ```
 
@@ -23,6 +25,11 @@ TEXT, trusted parameters, adapter runtime, verification key and recursion identi
 The worker requires the `native-ext6-nc1` proof profile, integer `unrolled_prefix`
 of 1 and `ethproofs-soundcalc` soundness mode. Check the deployment addresses
 against the intended installation. No chain query occurs here.
+
+Pin the CLI digest independently of both the job and the downloaded binary.
+The worker stages one verified executable at startup and reuses it for every
+job until restart. Use an executable private temporary volume (`TMPDIR`) and
+provide runtime libraries in the worker image. Restart the worker on upgrade.
 
 Use a private POSIX directory supporting atomic rename and directory fsync.
 The worker snapshots and authenticates the inputs, then checks the CLI backend

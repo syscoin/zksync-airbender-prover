@@ -281,6 +281,7 @@ def main():
     for name in ("qualification", "guest-bin", "guest-text", "trusted-params", "cli", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--qualification-sha256", required=True)
+    parser.add_argument("--cli-sha256", required=True, help="Approved SHA-256 of the release CLI for this platform")
     parser.add_argument("--artifact", type=Path, help="Verify an existing proof.zlib for --job")
     parser.add_argument("--artifact-sha256")
     parser.add_argument("--backend", choices=("cpu", "gpu"), default="gpu")
@@ -290,12 +291,18 @@ def main():
     if (args.artifact is None) != (args.artifact_sha256 is None) or (args.artifact and args.pick):
         parser.error("--artifact and --artifact-sha256 require each other and --job")
     try:
-        if args.job:
-            run(args)
-        else:
-            while True:
-                pick(args)
-                time.sleep(1)
+        # Stage the operator's binary once, even across idle windows and prover restarts.
+        with tempfile.TemporaryDirectory(prefix="v33-cli-") as runtime:
+            cli = Path(runtime) / "cli"
+            snapshot(args.cli, cli, args.cli_sha256)
+            cli.chmod(0o500)
+            args.cli = cli
+            if args.job:
+                run(args)
+            else:
+                while True:
+                    pick(args)
+                    time.sleep(1)
     except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"v33 worker: {error}\n")
 

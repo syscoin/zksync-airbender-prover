@@ -5,12 +5,13 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from direct_v33_worker import IDLE_SECONDS, pick, run
+from direct_v33_worker import IDLE_SECONDS, main, pick, run
 
 WIRE = bytes.fromhex("4e430c04 80000000 03")  # 32 zero words
 
@@ -95,6 +96,47 @@ class WorkerTests(unittest.TestCase):
                         run(self.args)
                     cli.assert_not_called()
 
+    def worker_argv(self):
+        argv = [str(Path(__file__).with_name("direct_v33_worker.py"))]
+        for key, value in vars(self.args).items():
+            if value is not None:
+                argv.extend(["--" + key.replace("_", "-"), str(value)])
+        return argv
+
+    def test_cli_pin_precedes_profile_check_and_queue_poll(self):
+        self.args.cli_sha256 = "22" * 32
+        for mode in ("job", "pick"):
+            if mode == "pick":
+                self.args.pick, self.args.job, self.args.manifest_sha256 = self.args.job, None, None
+            with self.subTest(mode=mode), patch.object(sys, "argv", self.worker_argv()), \
+                    patch("direct_v33_worker.run") as job, patch("direct_v33_worker.pick") as poll, \
+                    patch("sys.stderr") as err, self.assertRaises(SystemExit) as stopped:
+                main()
+            self.assertEqual(stopped.exception.code, 1)
+            self.assertIn("SHA-256 mismatch", str(err.write.call_args))
+            job.assert_not_called()
+            poll.assert_not_called()
+
+    def test_cli_snapshot_is_shared_by_successive_windows(self):
+        source = self.args.cli
+        self.args.cli_sha256 = digest(source)
+        self.args.pick, self.args.job, self.args.manifest_sha256 = self.args.job, None, None
+        staged = []
+
+        def capture(task):
+            staged.append(task.cli)
+            source.write_bytes(b"new release")
+            self.assertEqual(task.cli.read_bytes(), b"cli")
+            self.assertTrue(os.access(task.cli, os.X_OK))
+
+        with patch.object(sys, "argv", self.worker_argv()), patch("direct_v33_worker.pick", side_effect=capture), \
+                patch("direct_v33_worker.time.sleep", side_effect=[None, KeyboardInterrupt]), \
+                self.assertRaises(KeyboardInterrupt):
+            main()
+        self.assertEqual(len(staged), 2)
+        self.assertEqual(staged[0], staged[1])
+        self.assertFalse(staged[0].exists())
+
     def test_wrong_cli_stops_before_proving(self):
         with patch("direct_v33_worker.subprocess.run") as cli:
             cli.side_effect = subprocess.CalledProcessError(2, "check-native-profile")
@@ -160,13 +202,10 @@ class WorkerTests(unittest.TestCase):
             "echo partial > result/proof.nc4\nkill -KILL \"$PPID\"\n"
         )
         self.args.cli.chmod(0o700)
-        import sys
-        argv = [sys.executable, str(Path(__file__).with_name("direct_v33_worker.py"))]
-        for key, value in vars(self.args).items():
-            if value is None:
-                continue
-            argv.extend(["--" + key.replace("_", "-"), str(value)])
-        self.assertEqual(subprocess.run(argv).returncode, -signal.SIGKILL)
+        self.args.cli_sha256 = digest(self.args.cli)
+        argv = [sys.executable, *self.worker_argv()]
+        result = subprocess.run(argv, env={**os.environ, "TMPDIR": self.tmp.name})
+        self.assertEqual(result.returncode, -signal.SIGKILL)
         self.assertFalse(self.args.output.exists())
         self.args.backend = "cpu"
         with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
