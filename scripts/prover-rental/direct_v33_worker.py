@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 
+MAX_PROOF_BYTES = 2 * 1024 * 1024
 MAX_WINDOW = 256
 IDLE_SECONDS = 5
 SHUTDOWN_SECONDS = 30
@@ -131,18 +132,21 @@ def run(args, current=lambda: True, stream=None):
         result.mkdir()
         subprocess.run([
             cli, "export-native-proof", *guest, "--proof", "proof.zlib",
-            "--expected-statement", job["public_input"], *profile, "--output", "result/proof.le32",
+            "--expected-statement", job["public_input"], *profile, "--output", "result/proof.nc4",
         ], cwd=stage, check=True, env=env)
-        proof = result / "proof.le32"
-        size = proof.stat().st_size
-        if not 0 < size <= 2 * 1024 * 1024 or size % 4:
-            raise ValueError("invalid native proof length")
+        with (result / "proof.nc4").open("rb") as f:
+            proof = f.read(MAX_PROOF_BYTES + 1)
+        if not 9 <= len(proof) <= MAX_PROOF_BYTES or proof[:4] != b"NC\x0c\x04":
+            raise ValueError("invalid native proof sidecar")
+        decoded_size = int.from_bytes(proof[4:8], "little")
+        if not 0 < decoded_size <= MAX_PROOF_BYTES or decoded_size % 4:
+            raise ValueError("invalid native proof stream length")
         receipt = dict(
             batch_number=number, public_input="0x" + fixed_hex(job["public_input"]),
             recursion_hash="0x" + fixed_hex(release["recursion_hash"]),
             qualification_sha256=fixed_hex(args.qualification_sha256),
             manifest_sha256=fixed_hex(args.manifest_sha256),
-            proof_sha256=hashlib.sha256(proof.read_bytes()).hexdigest(),
+            proof_sha256=hashlib.sha256(proof).hexdigest(),
         )
         with (result / "receipt.json").open("x") as f:
             json.dump(receipt, f, sort_keys=True)

@@ -32,9 +32,12 @@ availability. For recovery, supply `--job`, `--artifact /path/to/proof.zlib`,
 Both paths verify the unified proof, statement and recursion with the pinned
 guest and trusted parameters before publishing one result directory.
 
-Only `proof.le32` goes to Core. It contains the raw verifier stream without a
-statement header. The local `receipt.json` records the batch number, public
-input, recursion hash, proof SHA-256 and both assignment digests. It establishes
+Only `proof.nc4` goes to Core. The CLI writes the NC4 header `4e 43 0c 04`,
+the decoded byte length as a little-endian uint32 and the sparsely packed
+verifier words. The wire is 9 bytes to 2 MiB and may end between word
+boundaries. The decoded stream must contain whole words and fit in 2 MiB.
+The local `receipt.json` records the batch number, public input, recursion
+hash, SHA-256 of the exact NC4 file and both assignment digests. It establishes
 neither settlement nor payment. The operator must bind the result to the
 active assignment before submission.
 

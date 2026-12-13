@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 from direct_v33_worker import IDLE_SECONDS, pick, run
 
+WIRE = bytes.fromhex("4e430c04 80000000 03")  # 32 zero words
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -47,6 +49,7 @@ class WorkerTests(unittest.TestCase):
                         verification_key_hash="77" * 32)
         self.pin()
         self.calls = []
+        self.wire = WIRE
 
     def pin(self):
         self.args.qualification.write_text(json.dumps(self.release))
@@ -78,7 +81,8 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(argv[argv.index("--expected-recursion") + 1], self.release["recursion_hash"])
             self.assertEqual((cwd / "params.json").read_bytes(), b"params")
             self.assertEqual((cwd / "proof.zlib").read_bytes(), b"proof")
-            (cwd / "result/proof.le32").write_bytes(b"wire")
+            self.assertEqual(argv[-2:], ["--output", "result/proof.nc4"])
+            (cwd / argv[-1]).write_bytes(self.wire)
 
     def test_rejects_foreign_qualifications_before_proving(self):
         for field, value in (("adapter_runtime_keccak256", "88" * 32), ("verification_key_hash", "99" * 32),
@@ -102,6 +106,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_replay_verifies_both_artifact_and_statement(self):
         a = self.args
+        self.wire = bytes.fromhex("4e430c04 04000000 01020304")  # one literal tail word
         a.artifact = a.job / "saved.zlib"
         a.artifact.write_bytes(b"proof")
         with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
@@ -113,19 +118,26 @@ class WorkerTests(unittest.TestCase):
             run(a)
         self.assertEqual([cmd[1] for cmd in self.calls],
                          ["check-native-profile", "check-native-profile", "export-native-proof"])
+        self.assertEqual({p.name for p in a.output.iterdir()}, {"proof.nc4", "receipt.json"})
         self.assertEqual(json.loads((a.output / "receipt.json").read_text()), dict(
             batch_number=6, public_input=self.job["public_input"], recursion_hash=self.release["recursion_hash"],
             qualification_sha256=a.qualification_sha256, manifest_sha256=a.manifest_sha256,
-            proof_sha256=digest(a.output / "proof.le32")))
+            proof_sha256=hashlib.sha256(self.wire).hexdigest()))
 
-    def test_invalid_native_proof_length_keeps_output_absent(self):
-        for size in (0, 1, 2 * 1024 * 1024 + 4):
-            def wrong_length(argv, cwd, check, **kwargs):
-                self.cli(argv, cwd, check, **kwargs)
-                if argv[1] == "export-native-proof":
-                    (cwd / "result/proof.le32").write_bytes(bytes(size))
-            with self.subTest(size=size), patch("direct_v33_worker.subprocess.run", side_effect=wrong_length):
-                with self.assertRaisesRegex(ValueError, "native proof length"):
+    def test_invalid_native_sidecar_keeps_output_absent(self):
+        limit = 2 * 1024 * 1024
+        for reason, wire in (
+            ("truncated", WIRE[:8]),
+            ("oversized wire", WIRE.ljust(limit + 1, b"\0")),
+            ("raw words", bytes(12)),
+            ("wrong version", WIRE[:3] + b"\x03" + WIRE[4:]),
+            ("empty stream", WIRE[:4] + bytes(4) + WIRE[8:]),
+            ("partial word", WIRE[:4] + (127).to_bytes(4, "little") + WIRE[8:]),
+            ("oversized stream", WIRE[:4] + (limit + 4).to_bytes(4, "little") + WIRE[8:]),
+        ):
+            self.wire = wire
+            with self.subTest(reason=reason), patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
+                with self.assertRaisesRegex(ValueError, "native proof"):
                     run(self.args)
                 self.assertFalse(self.args.output.exists())
 
@@ -137,7 +149,7 @@ class WorkerTests(unittest.TestCase):
             return self.cli(argv, cwd, check, **kwargs)
         with patch("direct_v33_worker.subprocess.run", side_effect=mutate):
             run(self.args)
-        self.assertEqual((self.args.output / "proof.le32").read_bytes(), b"wire")
+        self.assertEqual((self.args.output / "proof.nc4").read_bytes(), WIRE)
         self.assertEqual(self.calls[0][4:], self.calls[-1][-6:-2])
         self.assertFalse(any(arg.endswith("-benchmark") for arg in self.calls[-1]))
 
@@ -145,7 +157,7 @@ class WorkerTests(unittest.TestCase):
         # A genuine SIGKILL during export leaves the private staging directory behind.
         self.args.cli.write_text(
             "#!/bin/sh\n[ \"$1\" = check-native-profile ] && exit 0\nif [ \"$1\" = prove ]; then touch proof.zlib; exit 0; fi\n"
-            "echo partial > result/proof.le32\nkill -KILL \"$PPID\"\n"
+            "echo partial > result/proof.nc4\nkill -KILL \"$PPID\"\n"
         )
         self.args.cli.chmod(0o700)
         import sys
@@ -159,7 +171,7 @@ class WorkerTests(unittest.TestCase):
         self.args.backend = "cpu"
         with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
             run(self.args)
-        self.assertEqual((self.args.output / "proof.le32").read_bytes(), b"wire")
+        self.assertEqual((self.args.output / "proof.nc4").read_bytes(), WIRE)
         self.assertEqual(self.calls[0][4:], self.calls[-1][-6:-2])
         self.assertFalse(any(arg.endswith("-benchmark") for arg in self.calls[-1]))
 
@@ -317,11 +329,11 @@ with open('stream.log', 'a', buffering=1) as log:
                 fcntl.flock(active, fcntl.LOCK_EX)
                 pick(self.args)
             self.assertFalse(first.exists())
-            self.assertEqual((second / "proof.le32").read_bytes(), b"wire")
+            self.assertEqual((second / "proof.nc4").read_bytes(), WIRE)
             self.assertEqual(json.loads((third / "receipt.json").read_bytes())["batch_number"], 15)
             pick(self.args)
             pick(self.args)
-        self.assertEqual((first / "proof.le32").read_bytes(), b"wire")
+        self.assertEqual((first / "proof.nc4").read_bytes(), WIRE)
         self.assertEqual(len(self.calls), 6)
         self.assertEqual((self.args.output / "stream.log").read_text().splitlines(),
                          ["start", "10", "15", "stop", "start", "9", "stop"])
@@ -335,7 +347,7 @@ with open('stream.log', 'a', buffering=1) as log:
                 pick(self.args)
             self.assertEqual(error.exception.returncode, -signal.SIGKILL)
             pick(self.args)
-        self.assertEqual((output / "proof.le32").read_bytes(), b"wire")
+        self.assertEqual((output / "proof.nc4").read_bytes(), WIRE)
         self.assertEqual((self.args.output / "stream.log").read_text().splitlines(), ["start", "3"])
 
     def test_stream_failure_keeps_completed_job_and_releases_claim(self):
