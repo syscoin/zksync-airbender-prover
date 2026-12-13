@@ -11,8 +11,9 @@ import sys
 import tempfile
 import time
 
-from direct_v33_worker import RC1_EXPORT_FLAGS, check_cli, fixed_hex, snapshot
+from direct_v33_worker import fixed_hex, snapshot
 
+RC1_EXPORT_FLAGS = ("--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark")
 POW_PLAN_SCHEMA = "direct-v33-compact64-pow-qualification-v1"
 
 VERIFIER_PROFILES = {
@@ -35,6 +36,10 @@ TIMING = re.compile(
     r"proving stages took (\d+) ms \(base (\d+) ms, unrolled (\[[\d, ]*\]) ms, "
     r"unified (\[[\d, ]*\]) ms, compression (\[[\d, ]*\]) ms, wrap Some\((\d+)\) ms\)"
 )
+
+
+def check_cli(cli, backend, flags, stage):
+    subprocess.run([cli, "check-nevm-profile", "--backend", backend, *flags], cwd=stage, check=True)
 
 
 def stage_asset(root, spec, target, executable=False):

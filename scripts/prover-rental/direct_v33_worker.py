@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove sealed direct-v33 jobs and publish their raw NEVM wrap calldata."""
+"""Prove sealed direct-v33 jobs and export verified native Core sidecars."""
 import argparse
 import fcntl
 import hashlib
@@ -13,8 +13,6 @@ import tempfile
 import time
 
 MAX_WINDOW = 256
-RC1_PROFILE = "compact64-wrap22-32-21-benchmark"
-RC1_EXPORT_FLAGS = ("--wrap22-benchmark", "--compact64-benchmark", "--pow32-21-benchmark")
 
 
 def fixed_hex(value, size=32):
@@ -49,10 +47,10 @@ def positive_uint(value):
 def check_job(job, release):
     if type(job["schema"]) is not int or job["schema"] != 1:
         raise ValueError("unknown server job schema")
-    if release["schema"] != "syscoin-direct-gkr-genesis-v1":
+    if release["schema"] != "syscoin-direct-native-genesis-v1":
         raise ValueError("unknown Era qualification schema")
-    if type(release.get("unrolled_prefix")) is not int or release["unrolled_prefix"] != 0:
-        raise ValueError("expected the zero-unrolled NEVM recursion profile")
+    if type(release.get("unrolled_prefix")) is not int or release["unrolled_prefix"] != 1:
+        raise ValueError("expected the one-prefix NC1 recursion profile")
     batch = job["batch"]
     number = positive_uint(batch["batch_number"])
     prior = job["previous"]["batch_number"]
@@ -65,7 +63,10 @@ def check_job(job, release):
         or batch["protocol_version"] != release["protocol"]
         or fixed_hex(job["core_genesis"]) != fixed_hex(release["native_genesis"])
         or fixed_hex(job["guest_sha256"]) != fixed_hex(release["guest_bin_sha256"])
-        or release["soundness_mode"] != "pessimistic-conjecture"
+        or fixed_hex(job["adapter_code_hash"]) != fixed_hex(release["adapter_runtime_keccak256"])
+        or fixed_hex(job["verification_key_hash"]) != fixed_hex(release["verification_key_hash"])
+        or release["soundness_mode"] != "ethproofs-soundcalc"
+        or release.get("proof_profile") != "native-ext6-nc1"
     ):
         raise ValueError("server job differs from approved release domain")
     fixed_hex(job["public_input"])
@@ -77,8 +78,12 @@ def check_job(job, release):
     return number
 
 
-def check_cli(cli, backend, flags, stage):
-    subprocess.run([cli, "check-nevm-profile", "--backend", backend, *flags], cwd=stage, check=True)
+def sync_dir(path):
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def run(args, current=lambda: True):
@@ -93,9 +98,6 @@ def run(args, current=lambda: True):
         job = json.loads((stage / "manifest.json").read_bytes())
         release = json.loads((stage / "qualification.json").read_bytes())
         number = check_job(job, release)
-        expected = RC1_PROFILE if args.rc1_benchmark else "release"
-        if release.get("proof_profile", "release") != expected:
-            raise ValueError("worker and qualification proof profiles differ")
         for source, filename, digest in (
             (args.job / "prover-input.json", "witness.json", job["worker_json_sha256"]),
             (args.guest_bin, "app.bin", release["guest_bin_sha256"]),
@@ -103,41 +105,53 @@ def run(args, current=lambda: True):
             (args.trusted_params, "params.json", release["trusted_params_sha256"]),
         ):
             snapshot(source, stage / filename, digest)
-        flags = RC1_EXPORT_FLAGS if args.rc1_benchmark else ()
-        check_cli(cli, args.backend, flags, stage)
-        # A sealed job must use the schedule compiled into the matching binary.
         env = os.environ.copy()
-        env.pop("AB_PESSIMISTIC_L1_WHIR_SCHEDULE", None)
+        for name in ("RECURSION_UNROLLED_LAYERS", "AB_PESSIMISTIC_L1_WHIR_SCHEDULE"):
+            env.pop(name, None)
         guest = ["--bin", "app.bin", "--text", "app.text"]
+        profile = ["--expected-recursion", release["recursion_hash"], "--trusted-params", "params.json"]
+        subprocess.run([cli, "check-native-profile", "--backend", args.backend, *profile],
+                       cwd=stage, check=True, env=env)
         if not current():
             return
-        # Automatic recursion can select a different identity for larger batches.
+        if args.artifact:
+            snapshot(args.artifact, stage / "proof.zlib", args.artifact_sha256)
+        else:
+            subprocess.run([
+                cli, "prove", *guest, "--target", "recursion-unified", "--backend", args.backend,
+                "--soundness-mode", release["soundness_mode"], "--batch-id", str(number),
+                "--input-type", "prover-input-json", "--input-file", "witness.json",
+                "--output-dir", ".", "--output-file", "proof.zlib",
+            ], cwd=stage, check=True, env=env)
+        result = stage / "result"
+        result.mkdir()
         subprocess.run([
-            cli, "prove", *guest, "--target", "l1", "--backend", args.backend,
-            "--soundness-mode", release["soundness_mode"], "--batch-id", str(number),
-            "--input-type", "prover-input-json", "--input-file", "witness.json",
-            "--output-dir", ".", "--output-file", "proof.zlib",
-        ], cwd=stage, check=True, env=dict(env, RECURSION_UNROLLED_LAYERS="0"))
-        subprocess.run([
-            cli, "export-nevm-proof", *guest, "--proof", "proof.zlib",
-            "--expected-statement", job["public_input"], "--expected-recursion",
-            release["recursion_hash"], "--trusted-params", "params.json", "--output", "wrap.bin",
-            *flags,
+            cli, "export-native-proof", *guest, "--proof", "proof.zlib",
+            "--expected-statement", job["public_input"], *profile, "--output", "result/proof.le32",
         ], cwd=stage, check=True, env=env)
-        wrap = stage / "wrap.bin"
-        with wrap.open("rb") as stream:
-            if not os.fstat(stream.fileno()).st_size:
-                raise ValueError("export produced empty wrap calldata")
-            os.fsync(stream.fileno())
+        proof = result / "proof.le32"
+        size = proof.stat().st_size
+        if not 0 < size <= 2 * 1024 * 1024 or size % 4:
+            raise ValueError("invalid native proof length")
+        receipt = dict(
+            batch_number=number, public_input="0x" + fixed_hex(job["public_input"]),
+            recursion_hash="0x" + fixed_hex(release["recursion_hash"]),
+            qualification_sha256=fixed_hex(args.qualification_sha256),
+            manifest_sha256=fixed_hex(args.manifest_sha256),
+            proof_sha256=hashlib.sha256(proof.read_bytes()).hexdigest(),
+        )
+        with (result / "receipt.json").open("x") as f:
+            json.dump(receipt, f, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        # The exporter syncs the proof. Publish both files in a single directory rename.
+        sync_dir(result)
         if not current():
             return
-        # A competing worker can win publication between the initial check and this link.
-        os.link(wrap, output)
-        directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if os.path.lexists(output):
+            raise FileExistsError(f"output already exists: {output}")
+        result.rename(output)
+        sync_dir(output.parent)
 
 
 def pick(args):
@@ -163,7 +177,7 @@ def pick(args):
             continue
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError("invalid job manifest digest")
-        output = args.output / f"{qualification}-{digest}.bin"
+        output = args.output / f"{qualification}-{digest}"
 
         def current():
             try:
@@ -200,12 +214,14 @@ def main():
     for name in ("qualification", "guest-bin", "guest-text", "trusted-params", "cli", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--qualification-sha256", required=True)
-    parser.add_argument("--rc1-benchmark", action="store_true",
-                        help="Offline Compact64 wrap22 32/21 qualification only")
+    parser.add_argument("--artifact", type=Path, help="Verify an existing proof.zlib for --job")
+    parser.add_argument("--artifact-sha256")
     parser.add_argument("--backend", choices=("cpu", "gpu"), default="gpu")
     args = parser.parse_args()
     if (args.job is None) != (args.manifest_sha256 is None):
         parser.error("--manifest-sha256 is required with --job only")
+    if (args.artifact is None) != (args.artifact_sha256 is None) or (args.artifact and args.pick):
+        parser.error("--artifact and --artifact-sha256 require each other and --job")
     try:
         if args.job:
             run(args)

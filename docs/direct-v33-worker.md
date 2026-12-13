@@ -1,7 +1,7 @@
 # Sealed direct-v33 proving jobs
 
 An operator can run one server schema-1 job using the GKR Airbender CLI with
-`check-nevm-profile`, `prove` and `export-nevm-proof` support. Use a trusted CLI built
+`check-native-profile`, `prove` and `export-native-proof` support. Use a trusted CLI built
 from the Airbender revision approved for this deployment. A GPU build is required
 for the default backend. Use `--backend cpu` for a CPU run.
 
@@ -11,31 +11,32 @@ python3 scripts/prover-rental/direct_v33_worker.py \
   --qualification /release/qualification.json --qualification-sha256 "$APPROVED_RELEASE_SHA256" \
   --guest-bin /release/app.bin --guest-text /release/app.text \
   --trusted-params /release/trusted.json --cli /release/bin/cli \
-  --output /results/batch-wrap.bin
+  --output /results/batch-result
 ```
 
 Obtain the manifest digest through an authenticated assignment or directly from
-the trusted operator. Approve the Era `syscoin-direct-gkr-genesis-v1` qualification
+the trusted operator. Approve the Era `syscoin-direct-native-genesis-v1` qualification
 digest independently. The manifest authenticates deployment-specific addresses,
 runtime hash, verification key hash, statement and witness digest. The qualification
 binds the native genesis, edge and settlement chain IDs, protocol, guest BIN and
-TEXT, trusted parameters and fixed recursion hash. The worker requires an integer
-`unrolled_prefix` of zero and sets `RECURSION_UNROLLED_LAYERS=0` for proving.
-Check the deployment pins against the intended installation. No chain query occurs here.
-The full job manifest digest is the authorization boundary for the batch statement.
+TEXT, trusted parameters, adapter runtime, verification key and recursion identity.
+The worker requires the `native-ext6-nc1` proof profile, integer `unrolled_prefix`
+of 1 and `ethproofs-soundcalc` soundness mode. Check the deployment addresses
+against the intended installation. No chain query occurs here.
 
-Place the output in a private operator-owned directory on a POSIX filesystem
-supporting hard links and directory fsync. Inputs are streamed into a private
-staging directory and verified before proving. The worker first checks the
-compiled benchmark flags and backend with `check-nevm-profile`. Older CLIs
-or mismatched builds stop here. This check runs without a proof or GPU and
-does not test device availability. The worker removes the
-`AB_PESSIMISTIC_L1_WHIR_SCHEDULE` override for proving and export. The exporter
-checks the same profile again before opening the proof. It
-checks the compression proof, release recursion identity and wrap registers. A
-successful run publishes raw wrap calldata atomically. Final wrap verification
-takes place on NEVM. Dispatch, Sentry identity, payment credit and transaction
-submission are separate operations.
+Use a private POSIX directory supporting atomic rename and directory fsync.
+The worker snapshots and authenticates the inputs, then checks the CLI backend
+and release recursion identity before GPU work. This does not test device
+availability. For recovery, supply `--job`, `--artifact /path/to/proof.zlib`,
+`--artifact-sha256 "$SAVED_DIGEST"` and `--backend cpu` to skip proving.
+Both paths verify the unified proof, statement and recursion with the pinned
+guest and trusted parameters before publishing one result directory.
+
+Only `proof.le32` goes to Core. It contains the raw verifier stream without a
+statement header. The local `receipt.json` records the batch number, public
+input, recursion hash, proof SHA-256 and both assignment digests. It establishes
+neither settlement nor payment. The operator must bind the result to the
+active assignment before submission.
 
 After interruption before publication, retry with the same approved inputs.
 An abrupt process death can leave a private staging directory containing the
@@ -58,22 +59,9 @@ order, skipping busy slots and existing results. Keep the 256 reusable slot
 files in place. Process exit releases a claim. The worker checks that the
 server still holds its generation lock and the job is still active before
 proving and again before publishing. After a restart only the new generation
-supplies work. Reconcile `<qualification-sha256>-<manifest-sha256>.bin`
+supplies work. Reconcile `<qualification-sha256>-<manifest-sha256>`
 against the current assignment before submitting it.
 
-This path exports one NEVM wrap per batch. Workers can finish out of order
-while the server consumes finalized receipts in order. Native proof settlement
-and cross-batch aggregation are outside this worker's scope.
-
-## Offline rehearsal
-
-For offline RC1 rehearsal, use `--rc1-benchmark` with the approved
-`proof_profile` value `compact64-wrap22-32-21-benchmark`. Both selections are
-required before proving. The CLI build must enable `AB_V33_WRAP22_BENCH`,
-`AB_V33_COMPACT64_BENCH` and `AB_V33_POW32_21_BENCH`. Keep this experimental
-calldata out of production submission. Before renting a GPU, check the RC1
-binary directly with the same flags the worker will use.
-
-```sh
-cli check-nevm-profile --backend gpu --wrap22-benchmark --compact64-benchmark --pow32-21-benchmark
-```
+Workers may finish out of order. The server consumes finalized receipts in
+order. This picker coordinates trusted local workers and holds no wallet
+credentials. Sentry assignment and payout happen separately.
