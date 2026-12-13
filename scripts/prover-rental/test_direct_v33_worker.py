@@ -228,6 +228,9 @@ with open('stream.log', 'a', buffering=1) as log:
             sys.exit(1)
         print('prover timing')
         print('proof-ready', number + int(Path(f'wrong-{number}').exists()), flush=True)
+    if Path('hang-on-close').exists():
+        import time
+        time.sleep(10)
     print('stop', file=log)
 """)
         a.cli.chmod(0o700)
@@ -322,6 +325,18 @@ with open('stream.log', 'a', buffering=1) as log:
         self.assertEqual(len(self.calls), 6)
         self.assertEqual((self.args.output / "stream.log").read_text().splitlines(),
                          ["start", "10", "15", "stop", "start", "9", "stop"])
+
+    def test_stuck_shutdown_reaps_prover_and_keeps_published_result(self):
+        (_, output), = self.queue(3)
+        (self.args.output / "hang-on-close").touch()
+        with patch("direct_v33_worker.subprocess.run", side_effect=self.cli), \
+                patch("direct_v33_worker.SHUTDOWN_SECONDS", 0.25):
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                pick(self.args)
+            self.assertEqual(error.exception.returncode, -signal.SIGKILL)
+            pick(self.args)
+        self.assertEqual((output / "proof.le32").read_bytes(), b"wire")
+        self.assertEqual((self.args.output / "stream.log").read_text().splitlines(), ["start", "3"])
 
     def test_stream_failure_keeps_completed_job_and_releases_claim(self):
         (_, first), (later, second) = self.queue(3, 11)

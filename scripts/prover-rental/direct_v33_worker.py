@@ -14,6 +14,7 @@ import time
 
 MAX_WINDOW = 256
 IDLE_SECONDS = 5
+SHUTDOWN_SECONDS = 30
 
 
 def fixed_hex(value, size=32):
@@ -200,7 +201,12 @@ def pick(args):
         raise
     finally:
         if process is not None:
-            process.communicate()
+            # Bound shutdown after the last acknowledgement, never the proof itself.
+            try:
+                process.communicate(timeout=SHUTDOWN_SECONDS)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
     if process is not None and process.returncode:
         raise subprocess.CalledProcessError(process.returncode, process.args)
 
