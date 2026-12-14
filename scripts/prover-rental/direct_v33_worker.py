@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import stat
 import subprocess
 import tempfile
@@ -184,13 +185,29 @@ def pick(args):
             print(line.decode(errors="replace"), end="")
         raise ValueError(f"prover exited before acknowledging batch {number}")
 
+    def abort():
+        nonlocal process
+        if process is not None:
+            process.kill()
+            process.communicate()
+            process = None
+
+    def run_claim(task, current):
+        try:
+            run(task, current, prove)
+        except BaseException:
+            # A replacement can acquire this slot as soon as the callback unwinds.
+            # Reap the GPU process while the claim is still exclusive.
+            abort()
+            raise
+
     try:
         # Refill from new snapshots, but never keep an unbounded GPU session
         # under sustained load. An empty queue should not start a prover.
         remaining = MAX_WINDOW
         idle = 0
         while remaining:
-            claimed = pick_jobs(args, prove, remaining)
+            claimed = pick_jobs(args, run_claim, remaining)
             if claimed:
                 remaining -= claimed
                 idle = 0
@@ -199,11 +216,6 @@ def pick(args):
             else:
                 time.sleep(1)
                 idle += 1
-    except BaseException:
-        if process is not None:
-            process.kill()
-        raise
-    finally:
         if process is not None:
             # Bound shutdown after the last acknowledgement, never the proof itself.
             try:
@@ -211,11 +223,14 @@ def pick(args):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.communicate()
+    except BaseException:
+        abort()
+        raise
     if process is not None and process.returncode:
         raise subprocess.CalledProcessError(process.returncode, process.args)
 
 
-def pick_jobs(args, prove, limit):
+def pick_jobs(args, run_claim, limit):
     active = args.pick / "active"
     try:
         generation = active.read_text("ascii")
@@ -264,7 +279,7 @@ def pick_jobs(args, prove, limit):
             task = argparse.Namespace(**vars(args))
             task.qualification_sha256 = qualification
             task.job, task.manifest_sha256, task.output = args.pick / marker.name, digest, output
-            run(task, current, prove)
+            run_claim(task, current)
             claimed += 1
             if claimed == limit:
                 break
@@ -308,4 +323,9 @@ def main():
 
 
 if __name__ == "__main__":
+    def terminate(signum, _frame):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, terminate)
     main()

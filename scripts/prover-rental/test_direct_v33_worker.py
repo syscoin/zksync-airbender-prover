@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -376,6 +377,70 @@ with open('stream.log', 'a', buffering=1) as log:
         self.assertEqual(len(self.calls), 6)
         self.assertEqual((self.args.output / "stream.log").read_text().splitlines(),
                          ["start", "10", "15", "stop", "start", "9", "stop"])
+
+    def test_interrupted_claim_holds_slot_through_prover_reap(self):
+        self.queue(3)
+
+        def reap():
+            process.kill.assert_called_once_with()
+            with (self.args.output / ".slot-3").open("ab") as slot:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        with patch("direct_v33_worker.subprocess.run", side_effect=self.cli), \
+                patch("direct_v33_worker.subprocess.Popen") as start:
+            process = start.return_value
+            process.stdout.__iter__.side_effect = SystemExit(128 + signal.SIGTERM)
+            process.communicate.side_effect = reap
+            with self.assertRaises(SystemExit):
+                pick(self.args)
+            process.communicate.assert_called_once_with()
+
+    def test_sigterm_reaps_busy_prover_before_slot_reuse(self):
+        (_, output), = self.queue(3)
+        a = self.args
+        a.job = a.manifest_sha256 = None
+        a.cli.write_text("""#!/usr/bin/env python3
+import fcntl, sys, time
+from pathlib import Path
+
+if sys.argv[1] == "check-native-profile":
+    sys.exit(0)
+assert sys.argv[1] == "prove-batch" and sys.stdin.readline()
+with open("gpu", "wb") as gpu:
+    fcntl.flock(gpu, fcntl.LOCK_EX)
+    Path("busy").touch()
+    for _ in range(1000):
+        if not Path("busy").exists():
+            break
+        time.sleep(0.01)
+""")
+        a.cli_sha256 = digest(a.cli)
+        busy = a.output / "busy"
+        with subprocess.Popen([sys.executable, *self.worker_argv()],
+                              env={**os.environ, "TMPDIR": self.tmp.name}) as worker:
+            try:
+                deadline = time.monotonic() + 5
+                while not busy.exists():
+                    self.assertIsNone(worker.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.01)
+                with (a.output / ".slot-3").open("ab") as slot, (a.output / "gpu").open("ab") as gpu:
+                    flags = fcntl.LOCK_EX | fcntl.LOCK_NB
+                    for file in (slot, gpu):
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(file, flags)
+                    # Signal only the picker, as a service restart by PID would.
+                    worker.terminate()
+                    self.assertEqual(worker.wait(timeout=5), 128 + signal.SIGTERM)
+                    fcntl.flock(slot, flags)
+                    fcntl.flock(gpu, flags)
+            finally:
+                busy.unlink(missing_ok=True)
+                if worker.poll() is None:
+                    worker.kill()
+        self.assertFalse(output.exists())
+        self.assertFalse(list(a.output.glob(".v33-worker-*")))
 
     def test_stuck_shutdown_reaps_prover_and_keeps_published_result(self):
         (_, output), = self.queue(3)

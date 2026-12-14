@@ -74,9 +74,12 @@ retry unpublished jobs. Completed results are preserved.
 
 Workers poll once a second when idle. They take available batches in numeric
 order, skipping busy slots and existing results. Keep the 256 reusable slot
-files in place. Process exit releases a claim. The worker checks that the
-server still holds its generation lock and the job is still active before
-proving and again before publishing. After a restart only the new generation
+files in place. For an orderly restart, send SIGTERM to the picker and wait
+for exit. It stops and reaps the prover before releasing an in-flight claim.
+After a forced kill, check for surviving children before restarting.
+
+Before proving and again before publishing, the worker checks that the server
+still holds its generation lock and the job is active. After a restart only the new generation
 supplies work. Reconcile `<qualification-sha256>-<manifest-sha256>`
 against the current assignment before submitting it.
 
