@@ -7,18 +7,18 @@ and the wrapped GPU benchmark use different artifacts.
 ## 5757 development qualification
 
 Era’s `tools/zksync-os-genesis-gen/qualification/5757-v33.2.json`
-has SHA-256 `45a488dccb93b5964fa423cdfa5dc5b02ee3b472954ffb73e569cc682b59d938`.
+has SHA-256 `79281bff35295dfa26212cb7c4e5eff2f7d39fde8b8ae73235737a2e6e6e5296`.
 It covers zkSYS 5757 settling on NEVM 57. Use these references to
 reproduce the development pairing. Approval of a deployment, a platform
 binary and a job remains separate.
 
 | Input | Paired source |
 | --- | --- |
-| Qualification | [Era e6ab2f3b](https://github.com/syscoin/era-contracts/blob/e6ab2f3bcddb122ee4a4da96c9bdba5650241bfb/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
-| Host and guest manifest | [zkOS 8b4507a7](https://github.com/syscoin/zksync-os/blob/8b4507a7802c3c0e6e6a5153bcc4cdb61dc5260a/zksync_os/reproduce/zksys-5757.toml) |
-| Guest BIN and TEXT | [zkOS 1e725bff](https://github.com/syscoin/zksync-os/commit/1e725bffd274682bc04ea9de2c09510586dde291) |
+| Qualification | [Era 6f0b81cd](https://github.com/syscoin/era-contracts/blob/6f0b81cd4255aec5b6141ad16239997abe65440f/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
+| Host and guest manifest | [zkOS 062f5ae9](https://github.com/syscoin/zksync-os/blob/062f5ae9e9629b8177c3b6e0d07fef5336d92215/zksync_os/reproduce/zksys-5757.toml) |
+| Guest BIN and TEXT | [zkOS fe795895](https://github.com/syscoin/zksync-os/commit/fe795895f441db4df8fa77307a090a09e8cb2951) |
 | Recursive verifier programs and CLI | [Airbender e39610a6](https://github.com/syscoin/zksync-airbender/blob/e39610a689442d72f86576f8684bf3753fe11019/tools/cli/README.md) |
-| Native verifier dependency | [Core b6bd3f13](https://github.com/syscoin/syscoin/blob/b6bd3f13f712ef05df9c9bd1220d45d9145c436c/src/native/Cargo.toml) |
+| Native verifier dependency | [Core 9397bcc0](https://github.com/syscoin/syscoin/blob/9397bcc05bb69c03f2d62c3c02067e6e690a536f/src/native/Cargo.toml) |
 
 The verifier permits at most 4,095 component proofs, including the final
 pair. The ten-program limit includes the application. The earlier build
