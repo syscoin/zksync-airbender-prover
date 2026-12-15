@@ -63,6 +63,11 @@ class WorkerTests(unittest.TestCase):
     def cli(self, argv, cwd, check, env=None):
         self.assertTrue(check)
         self.calls.append(argv)
+        if argv[1] in ("check-native-profile", "export-native-proof"):
+            self.assertEqual(argv[argv.index("--expected-recursion") + 1], self.release["recursion_hash"])
+            params = cwd / argv[argv.index("--trusted-params") + 1]
+            self.assertEqual(params, cwd / "params.json")
+            self.assertEqual(digest(params), self.release["trusted_params_sha256"])
         if argv[1] == "check-native-profile":
             self.assertEqual(argv[2:4], ["--backend", self.args.backend])
             return
@@ -80,8 +85,6 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(argv[1], "export-native-proof")
             statement = json.loads((cwd / "manifest.json").read_bytes())["public_input"]
             self.assertEqual(argv[argv.index("--expected-statement") + 1], statement)
-            self.assertEqual(argv[argv.index("--expected-recursion") + 1], self.release["recursion_hash"])
-            self.assertEqual((cwd / "params.json").read_bytes(), b"params")
             self.assertEqual((cwd / "proof.zlib").read_bytes(), b"proof")
             self.assertEqual(argv[-2:], ["--output", "result/proof.nc4"])
             (cwd / argv[-1]).write_bytes(self.wire)
@@ -137,6 +140,38 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(len(staged), 2)
         self.assertEqual(staged[0], staged[1])
         self.assertFalse(staged[0].exists())
+
+    def test_same_guest_profile_change_requires_new_assignment_and_params(self):
+        # Both counted releases use the same guest and NC4 framing.
+        a = self.args
+        self.release.update(edge_chain_id=5757, settlement_chain_id=57)
+        self.job["batch"].update(chain_id=5757, sl_chain_id=57)
+        self.pin()
+        previous = a.qualification_sha256, a.manifest_sha256
+        self.release.update(recursion_hash="0x" + "88" * 32,
+                            trusted_params_sha256=hashlib.sha256(b"new params").hexdigest(),
+                            adapter_runtime_keccak256="99" * 32, verification_key_hash="aa" * 32)
+        self.pin()
+        with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
+            with self.assertRaisesRegex(ValueError, "release domain"):
+                run(a)
+            self.job.update(adapter="bb" * 20, adapter_code_hash="99" * 32,
+                            verification_key_hash="aa" * 32)
+            self.pin()
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                run(a)
+            self.assertFalse(self.calls)
+            self.assertFalse(a.output.exists())
+            a.trusted_params.write_bytes(b"new params")
+            run(a)
+        self.assertEqual([cmd[1] for cmd in self.calls],
+                         ["check-native-profile", "prove", "export-native-proof"])
+        receipt = json.loads((a.output / "receipt.json").read_bytes())
+        self.assertEqual(receipt["recursion_hash"], self.release["recursion_hash"])
+        self.assertNotEqual(receipt["qualification_sha256"], previous[0])
+        self.assertNotEqual(receipt["manifest_sha256"], previous[1])
+        self.assertEqual(receipt["qualification_sha256"], a.qualification_sha256)
+        self.assertEqual(receipt["manifest_sha256"], a.manifest_sha256)
 
     def test_wrong_cli_stops_before_proving(self):
         with patch("direct_v33_worker.subprocess.run") as cli:
@@ -507,6 +542,22 @@ with open("gpu", "wb") as gpu:
         with patch("direct_v33_worker.subprocess.run") as cli:
             pick(self.args)
             cli.assert_not_called()
+
+    def test_picker_keeps_distinct_results_for_the_same_manifest(self):
+        (marker, old), = self.queue(6)
+        old.mkdir()
+        # Reformatting the approved JSON changes the publisher's lookup path.
+        self.args.qualification.write_text(json.dumps(self.release, indent=2))
+        sha = digest(self.args.qualification)
+        self.args.qualification_sha256 = "0x" + sha.upper()
+        current = self.args.output / f"{sha}-{marker.read_text()}"
+        self.assertNotEqual(old, current)
+        with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
+            pick(self.args)
+        self.assertEqual(list(old.iterdir()), [])
+        receipt = json.loads((current / "receipt.json").read_bytes())
+        self.assertEqual(receipt["qualification_sha256"], sha)
+        self.assertEqual(receipt["manifest_sha256"], marker.read_text())
 
     def test_picker_checks_manifest_before_proving(self):
         (marker, _), = self.queue(6)
