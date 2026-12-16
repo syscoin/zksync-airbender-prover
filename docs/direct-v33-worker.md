@@ -35,7 +35,12 @@ checks sidecar framing and byte limits.
    programs and Core verifier. Reproduce the guest BIN, TEXT and trusted
    JSON digests. A guest or verifier change can alter the recursion hash.
 2. Match the recursion hash, adapter runtime hash and verification key to
-   the installation. After a change, reseal jobs for the selected deployment.
+   the installation. If a pin change alters a job's manifest or witness,
+   reseal in a fresh spool. Create an empty private directory, set
+   `batcher.direct_poda_rehearsal.gkr_worker.job_directory` to its
+   canonical absolute path and point each picker's `--pick` at that root.
+   A restart replaces the active markers but retains sealed jobs. The server
+   reuses a job path only if both files match byte for byte.
    Give the publisher and workers the same SHA-256 of the final qualification
    file, including whitespace. Never use a partial overlay or a Git tree ID
    as an approved pin.
@@ -56,7 +61,8 @@ from the approved qualification, assignment and platform release records.
 Use 64 lowercase hex digits without `0x` for each. Select `BACKEND=cpu` or
 `BACKEND=gpu` and install the matching executable. Create the private
 parent directory `/rehearsal` and use a new output path outside the running
-pickers' shared directory.
+pickers' shared directory. Run from the Prover repository root. Pass
+`--job` the directory containing `manifest.json` and `prover-input.json`.
 
 ```sh
 set -eu
@@ -88,9 +94,13 @@ the same trusted file and expected recursion to preflight and export.
 Preflight checks support for the requested backend and the native recursion
 identity. It cannot establish device availability or NC4 export support.
 
-For a CPU replay, select the approved CPU executable and its digest,
-set `BACKEND=cpu` and add `--artifact /path/to/proof.zlib` and
-`--artifact-sha256 "$SAVED_DIGEST"` to the single-job command.
+CPU re-export requires a separately saved unified `proof.zlib` for this
+job. The worker publishes only `proof.nc4` and `receipt.json` and removes
+its temporary `proof.zlib` on success. Select the approved CPU executable
+and its digest, set `BACKEND=cpu` and use a new `--output` path. Add
+`--artifact /path/to/proof.zlib` and `--artifact-sha256 "$SAVED_DIGEST"`
+to the single-job command, using the SHA-256 of the saved file. Without
+that file, omit both artifact flags to generate a fresh proof.
 Both paths verify the unified proof, statement and recursion with the pinned
 guest and trusted parameters before publishing one result directory.
 
@@ -112,8 +122,10 @@ submission. This command performs no rental or broadcast.
 
 ## Concurrent pickup
 
-Use the server's active spool and an existing private result directory
-shared by the publisher and workers. Run one process per GPU using
+The example uses `/jobs` for the server's `job_directory` containing
+`active` and `/results` for its `result_directory`. Both directories must
+already exist and be shared privately by the publisher and workers.
+Run one process per GPU using
 `CUDA_VISIBLE_DEVICES` and the approved GPU CLI digest.
 
 ```sh
