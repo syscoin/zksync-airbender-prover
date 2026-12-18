@@ -231,15 +231,30 @@ def pick(args):
 
 
 def pick_jobs(args, run_claim, limit):
+    qualification = fixed_hex(args.qualification_sha256)
     active = args.pick / "active"
     try:
         generation = active.read_text("ascii")
         if not re.fullmatch(r"\.active-[A-Za-z0-9]+", generation):
             raise ValueError("invalid server queue generation")
-        markers = [p for p in (args.pick / generation).iterdir() if not p.name.startswith(".")]
+        directory = args.pick / generation
+        # A manifest can be unchanged across releases. Only claim work the live
+        # publisher will discover under our independently approved digest.
+        with (directory / ".live").open("rb") as live:
+            try:
+                fcntl.flock(live, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return 0
+            except BlockingIOError:
+                publisher = live.read(65)
+        if active.read_text("ascii") != generation:
+            return 0
+        if not re.fullmatch(rb"[0-9a-f]{64}", publisher):
+            raise ValueError("missing or invalid publisher qualification SHA-256, upgrade Server before pickup")
+        if publisher.decode("ascii") != qualification:
+            raise ValueError(f"qualification mismatch: publisher {publisher.decode('ascii')}, worker {qualification}")
+        markers = [p for p in directory.iterdir() if not p.name.startswith(".")]
     except FileNotFoundError:
         return 0
-    qualification = fixed_hex(args.qualification_sha256)
     pending = []
     for marker in markers:
         match = re.fullmatch(r"0x[0-9a-f]{64}-[0-9]+-0x[0-9a-fA-F]{40}-([0-9]+)-0x[0-9a-f]{64}", marker.name)

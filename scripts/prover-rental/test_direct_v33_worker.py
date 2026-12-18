@@ -329,6 +329,8 @@ with open('stream.log', 'a', buffering=1) as log:
         q.mkdir()
         self.live = (q / ".live").open("wb")
         self.addCleanup(self.live.close)
+        self.live.write(a.qualification_sha256.encode("ascii"))
+        self.live.flush()
         fcntl.flock(self.live, fcntl.LOCK_EX)
         (a.pick / "active").write_text(q.name)
         result = []
@@ -550,6 +552,10 @@ with open("gpu", "wb") as gpu:
         self.args.qualification.write_text(json.dumps(self.release, indent=2))
         sha = digest(self.args.qualification)
         self.args.qualification_sha256 = "0x" + sha.upper()
+        # Both publisher and worker have intentionally moved to the new profile.
+        self.live.seek(0)
+        self.live.write(sha.encode("ascii"))
+        self.live.flush()
         current = self.args.output / f"{sha}-{marker.read_text()}"
         self.assertNotEqual(old, current)
         with patch("direct_v33_worker.subprocess.run", side_effect=self.cli):
@@ -558,6 +564,31 @@ with open("gpu", "wb") as gpu:
         receipt = json.loads((current / "receipt.json").read_bytes())
         self.assertEqual(receipt["qualification_sha256"], sha)
         self.assertEqual(receipt["manifest_sha256"], marker.read_text())
+
+    def test_publisher_and_worker_must_agree_before_pickup(self):
+        self.release["sysgeth"] = "ab" * 20
+        self.pin()
+        publisher = self.args.qualification_sha256
+        (marker, _), = self.queue(6)
+        original = marker.read_bytes()
+        self.release["sysgeth"] = "cd" * 20
+        self.pin()
+        worker = self.args.qualification_sha256
+        self.assertNotEqual(worker, publisher)
+        with patch("direct_v33_worker.subprocess.Popen") as process, self.assertRaises(ValueError) as err:
+            pick(self.args)
+        self.assertIn(worker, str(err.exception))
+        self.assertIn(publisher, str(err.exception))
+        self.assertEqual(marker.read_bytes(), original)
+        self.assertEqual(list(self.args.output.iterdir()), [])
+        process.assert_not_called()
+
+    def test_unpinned_live_publisher_requires_upgrade(self):
+        self.queue(6)
+        self.live.truncate(0)
+        with self.assertRaisesRegex(ValueError, "publisher qualification"):
+            pick(self.args)
+        self.assertEqual(list(self.args.output.iterdir()), [])
 
     def test_picker_checks_manifest_before_proving(self):
         (marker, _), = self.queue(6)

@@ -7,18 +7,18 @@ and the wrapped GPU benchmark use different artifacts.
 ## 5757 development qualification
 
 Era’s `tools/zksync-os-genesis-gen/qualification/5757-v33.2.json`
-has SHA-256 `79281bff35295dfa26212cb7c4e5eff2f7d39fde8b8ae73235737a2e6e6e5296`.
+has SHA-256 `a81490def148f66851c026c9b445bf0d639e265af806e643952da682b07c02f5`.
 It covers zkSYS 5757 settling on NEVM 57. Use these references to
 reproduce the development pairing. Approval of a deployment, a platform
 binary and a job remains separate.
 
 | Input | Paired source |
 | --- | --- |
-| Qualification | [Era 6f0b81cd](https://github.com/syscoin/era-contracts/blob/6f0b81cd4255aec5b6141ad16239997abe65440f/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
+| Qualification | [Era 15c68d17](https://github.com/syscoin/era-contracts/blob/15c68d179eb60f3060740f8c5fe1cf743f7610aa/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
 | Host and guest manifest | [zkOS 062f5ae9](https://github.com/syscoin/zksync-os/blob/062f5ae9e9629b8177c3b6e0d07fef5336d92215/zksync_os/reproduce/zksys-5757.toml) |
 | Guest BIN and TEXT | [zkOS fe795895](https://github.com/syscoin/zksync-os/commit/fe795895f441db4df8fa77307a090a09e8cb2951) |
 | Recursive verifier programs and CLI | [Airbender e39610a6](https://github.com/syscoin/zksync-airbender/blob/e39610a689442d72f86576f8684bf3753fe11019/tools/cli/README.md) |
-| Native verifier dependency | [Core 9397bcc0](https://github.com/syscoin/syscoin/blob/9397bcc05bb69c03f2d62c3c02067e6e690a536f/src/native/Cargo.toml) |
+| Native verifier dependency | [Core 12a86638](https://github.com/syscoin/syscoin/blob/12a866389fec790a41c41e83d765d19b55a809d5/src/native/Cargo.toml) |
 
 The verifier permits at most 4,095 component proofs, including the final
 pair. The ten-program limit includes the application. The earlier build
@@ -41,9 +41,11 @@ checks sidecar framing and byte limits.
    canonical absolute path and point each picker's `--pick` at that root.
    A restart replaces the active markers but retains sealed jobs. The server
    reuses a job path only if both files match byte for byte.
-   Give the publisher and workers the same SHA-256 of the final qualification
-   file, including whitespace. Never use a partial overlay or a Git tree ID
-   as an approved pin.
+   Set Server's `batcher.direct_poda_rehearsal.gkr_worker.qualification_sha256`
+   to `0x` followed by the independently approved SHA-256 of the complete
+   file, including whitespace. Use that same digest for the workers'
+   `APPROVED_RELEASE_SHA256`. A change to `sysgeth` alone changes this
+   digest even when a sealed assignment stays byte-for-byte identical.
 3. Obtain each executable's approved SHA-256 independently of the profile,
    job and downloaded binary. A development build checksum records the
    executable tested. It grants no release approval. For a portable CLI
@@ -121,6 +123,15 @@ after successful publication. Reconcile it against the original job before
 submission. This command performs no rental or broadcast.
 
 ## Concurrent pickup
+
+Stop the pickers, upgrade and restart Server, then start the matching workers.
+Server writes its configured digest as 64 lowercase hex characters into the
+locked `.live` file before publishing each queue generation. The picker checks
+this value against its own pin before claiming a slot. A live publisher with
+an empty file needs the Server upgrade. If the two digests differ, reconcile
+both installations against the approved release before restarting. Never
+copy a digest from the spool into the worker configuration. Single-job
+`--job` runs have no live publisher and still require independent pins.
 
 The example uses `/jobs` for the server's `job_directory` containing
 `active` and `/results` for its `result_directory`. Both directories must
