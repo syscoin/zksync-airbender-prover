@@ -2,13 +2,26 @@
 
 This repo contains the Prover Service implementation for ZKsync OS Airbender prover.
 
-## Syscoin V2 candidate
+## Syscoin zkSYS v33 on 5757
 
-The candidate uses the reproducibly rebuilt Syscoin v32 guest, Security100 recursion
-and the app-bound 2²² PLONK wrapper. Its settlement VK is `0x8e6285da659dac3cfff56dbae3bf445e1524b9f08a9270f19d3361a97f8ce990`.
-The released v0.9.1 worker serves the existing testnet verifier. [Candidate qualification](docs/v2-worker-qualification.md)
+Use the [direct worker guide](docs/direct-v33-worker.md) for a sealed 5757
+assignment. The worker proves through unified recursion and exports one NC4
+sidecar. Core verifies the proof. Settlement reads the typed receipt at NEVM
+`0x67`. There is no separate SNARK wrapping job on this path.
+
+Use the same qualification digest at the worker and publisher. Check the
+platform CLI digest separately. A worker receipt identifies the exported
+artifact. Settlement and any service reward need independent confirmation.
+
+## Syscoin v32 and the wrapped prover service
+
+The [v32 V2 candidate](docs/v2-worker-qualification.md) used Security100 recursion
+and the app-bound 2²² PLONK wrapper. Its settlement VK was `0x8e6285da659dac3cfff56dbae3bf445e1524b9f08a9270f19d3361a97f8ce990`.
+The v0.9.1 worker targeted the historical testnet verifier.
 
 ## Overview
+
+The FRI and SNARK service instructions below apply to the wrapped pipeline.
 
 This repo contains 4 service crates:
 
