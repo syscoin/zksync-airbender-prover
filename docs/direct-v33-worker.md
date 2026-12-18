@@ -7,18 +7,21 @@ and the wrapped GPU benchmark use different artifacts.
 ## 5757 development qualification
 
 Era’s `tools/zksync-os-genesis-gen/qualification/5757-v33.2.json`
-has SHA-256 `a81490def148f66851c026c9b445bf0d639e265af806e643952da682b07c02f5`.
+has SHA-256 `618b08fabd564f4fe25f422313d29fb430978dce0c649b8033586e05bebd38bd`.
 It covers zkSYS 5757 settling on NEVM 57. Use these references to
 reproduce the development pairing. Approval of a deployment, a platform
 binary and a job remains separate.
 
 | Input | Paired source |
 | --- | --- |
-| Qualification | [Era 15c68d17](https://github.com/syscoin/era-contracts/blob/15c68d179eb60f3060740f8c5fe1cf743f7610aa/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
+| Qualification | [Era 7b6f7dac](https://github.com/syscoin/era-contracts/blob/7b6f7dac5148d0d33cc8c6a5973fd7fb97322b10/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
 | Host and guest manifest | [zkOS 062f5ae9](https://github.com/syscoin/zksync-os/blob/062f5ae9e9629b8177c3b6e0d07fef5336d92215/zksync_os/reproduce/zksys-5757.toml) |
 | Guest BIN and TEXT | [zkOS fe795895](https://github.com/syscoin/zksync-os/commit/fe795895f441db4df8fa77307a090a09e8cb2951) |
 | Recursive verifier programs and CLI | [Airbender e39610a6](https://github.com/syscoin/zksync-airbender/blob/e39610a689442d72f86576f8684bf3753fe11019/tools/cli/README.md) |
-| Native verifier dependency | [Core 12a86638](https://github.com/syscoin/syscoin/blob/12a866389fec790a41c41e83d765d19b55a809d5/src/native/Cargo.toml) |
+| Selected NEVM engine | [Sysgeth dc970774](https://github.com/syscoin/go-ethereum/commit/dc9707746132b8e9f5b027ee48c98c501afde2bb) |
+| Native verifier dependency | [Core 1d36e905](https://github.com/syscoin/syscoin/blob/1d36e90597c9a75f3ef7984ef048d1ce50326ce2/src/native/Cargo.toml) |
+
+The updated profile selects the engine pinned by Core. Existing sealed jobs retain their original qualification digest. Export jobs into a fresh directory with the new complete profile after approving the matched artifacts.
 
 The verifier permits at most 4,095 component proofs, including the final
 pair. The ten-program limit includes the application. The earlier build
