@@ -7,18 +7,18 @@ and the wrapped GPU benchmark use different artifacts.
 ## 5757 development qualification
 
 Era’s `tools/zksync-os-genesis-gen/qualification/5757-v33.2.json`
-has SHA-256 `618b08fabd564f4fe25f422313d29fb430978dce0c649b8033586e05bebd38bd`.
+has SHA-256 `f0fd462b7b34f013edd5ccdad4e7ad92728de6fb787be8e7627dbd97a83766e2`.
 It covers zkSYS 5757 settling on NEVM 57. Use these references to
 reproduce the development pairing. Approval of a deployment, a platform
 binary and a job remains separate.
 
 | Input | Paired source |
 | --- | --- |
-| Qualification | [Era 7b6f7dac](https://github.com/syscoin/era-contracts/blob/7b6f7dac5148d0d33cc8c6a5973fd7fb97322b10/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
+| Qualification | [Era 70f0cf3e](https://github.com/syscoin/era-contracts/blob/70f0cf3eb0577b99e77a6d1d14607af5cb2513b7/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
 | Host and guest manifest | [zkOS 062f5ae9](https://github.com/syscoin/zksync-os/blob/062f5ae9e9629b8177c3b6e0d07fef5336d92215/zksync_os/reproduce/zksys-5757.toml) |
 | Guest BIN and TEXT | [zkOS fe795895](https://github.com/syscoin/zksync-os/commit/fe795895f441db4df8fa77307a090a09e8cb2951) |
 | Recursive verifier programs and CLI | [Airbender e39610a6](https://github.com/syscoin/zksync-airbender/blob/e39610a689442d72f86576f8684bf3753fe11019/tools/cli/README.md) |
-| Selected NEVM engine | [Sysgeth dc970774](https://github.com/syscoin/go-ethereum/commit/dc9707746132b8e9f5b027ee48c98c501afde2bb) |
+| Selected NEVM engine | [Sysgeth 6156bc8f](https://github.com/syscoin/go-ethereum/commit/6156bc8fbd660e7b10e24b7c370723bf09193f0b) |
 | Native verifier dependency | [Core 1d36e905](https://github.com/syscoin/syscoin/blob/1d36e90597c9a75f3ef7984ef048d1ce50326ce2/src/native/Cargo.toml) |
 
 The updated profile selects the engine pinned by Core. Existing sealed jobs retain their original qualification digest. Export jobs into a fresh directory with the new complete profile after approving the matched artifacts.
