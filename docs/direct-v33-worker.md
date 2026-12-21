@@ -29,6 +29,31 @@ with a 1,024-component limit uses the same `native-ext6-nc1` name and NC4
 header. Check the release digest to distinguish them. The Python worker
 checks sidecar framing and byte limits.
 
+### Reproduce the direct CPU check
+
+[Direct 5757 CPU CLI](../.github/workflows/direct-5757.yml) builds the Airbender
+revision above with `embedded_fsv` and checks the selected Era profile.
+The combined release build covers a different executable. The direct check
+requires all worker commands, including streaming pickup. It accepts the
+registered identity and requires a different identity to be rejected.
+
+To refresh the public trusted-parameter fixture, first reproduce the matching
+guest and verify the BIN and TEXT digests against Era. From the worker root,
+use the same CLI build as the workflow, with `GUEST` pointing to the reproduced
+guest directory, `AIRBENDER` to its Airbender checkout and `PROFILE` to Era's
+complete profile file.
+
+```sh
+cli="$AIRBENDER/target/release/cli"
+"$cli" trusted-params --bin "$GUEST/app.bin" --text "$GUEST/app.text" \
+  --backend cpu --soundness-mode ethproofs-soundcalc --nevm-recursion-hash \
+  --output .github/tests/fixtures/direct-5757.json
+python3 -IB .github/scripts/check_direct_cli.py "$AIRBENDER" "$PROFILE" "$cli"
+```
+
+The check pins the profile, the exact trusted JSON digest and worker program
+hash. It does not prove a batch, test CUDA, or approve any release binary.
+
 ## Approve a release
 
 1. Pin the complete Era `5757-v33.2.json`. Build the guest at `os`. In the
