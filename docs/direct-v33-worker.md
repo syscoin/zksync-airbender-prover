@@ -7,21 +7,25 @@ and the wrapped GPU benchmark use different artifacts.
 ## 5757 development qualification
 
 Era’s `tools/zksync-os-genesis-gen/qualification/5757-v33.2.json`
-has SHA-256 `f0fd462b7b34f013edd5ccdad4e7ad92728de6fb787be8e7627dbd97a83766e2`.
+has SHA-256 `701d60562c8984b1d8fc64fdfee965e5931d4ec7496267928ec83f77d272cff9`.
 It covers zkSYS 5757 settling on NEVM 57. Use these references to
 reproduce the development pairing. Approval of a deployment, a platform
 binary and a job remains separate.
 
 | Input | Paired source |
 | --- | --- |
-| Qualification | [Era 70f0cf3e](https://github.com/syscoin/era-contracts/blob/70f0cf3eb0577b99e77a6d1d14607af5cb2513b7/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
-| Host and guest manifest | [zkOS 062f5ae9](https://github.com/syscoin/zksync-os/blob/062f5ae9e9629b8177c3b6e0d07fef5336d92215/zksync_os/reproduce/zksys-5757.toml) |
+| Qualification | [Era 0f16ce3e](https://github.com/syscoin/era-contracts/blob/0f16ce3e602b13c69a86c12a8edef85902f7d9b3/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json) |
+| Guest and worker manifest | [zkOS 8905efb8](https://github.com/syscoin/zksync-os/blob/8905efb89aaba2e79acbd879e2c0289d243e244d/zksync_os/reproduce/zksys-5757.toml) |
 | Guest BIN and TEXT | [zkOS fe795895](https://github.com/syscoin/zksync-os/commit/fe795895f441db4df8fa77307a090a09e8cb2951) |
-| Recursive verifier programs and CLI | [Airbender e39610a6](https://github.com/syscoin/zksync-airbender/blob/e39610a689442d72f86576f8684bf3753fe11019/tools/cli/README.md) |
+| Recursive verifier programs and CLI | [Airbender a6a4b190](https://github.com/syscoin/zksync-airbender/blob/a6a4b190a56c3df03c91d565a482c2224a26aabe/tools/cli/README.md) |
 | Selected NEVM engine | [Sysgeth 6156bc8f](https://github.com/syscoin/go-ethereum/commit/6156bc8fbd660e7b10e24b7c370723bf09193f0b) |
-| Native verifier dependency | [Core 1d36e905](https://github.com/syscoin/syscoin/blob/1d36e90597c9a75f3ef7984ef048d1ce50326ce2/src/native/Cargo.toml) |
+| Native verifier dependency | [Core cd72c226](https://github.com/syscoin/syscoin/blob/cd72c22614a6b6af6f7e9314afbabd033549a77e/src/native/Cargo.toml) |
 
-The updated profile selects the engine pinned by Core. Existing sealed jobs retain their original qualification digest. Export jobs into a fresh directory with the new complete profile after approving the matched artifacts.
+The selected worker includes the RISC-V JIT fixes from upstream #622 on
+top of the previous release source. The guest and recursive verifier
+programs are unchanged. The complete qualification digest changes with the
+Airbender revision. Drain old jobs and use a fresh directory after approving
+the new worker, Core build and matching profile.
 
 The verifier permits at most 4,095 component proofs, including the final
 pair. The ten-program limit includes the application. The earlier build
@@ -41,18 +45,22 @@ To refresh the public trusted-parameter fixture, first reproduce the matching
 guest and verify the BIN and TEXT digests against Era. From the worker root,
 use the same CLI build as the workflow, with `GUEST` pointing to the reproduced
 guest directory, `AIRBENDER` to its Airbender checkout and `PROFILE` to Era's
-complete profile file.
+complete profile file. Set `ZKOS` and `CORE` to the paired source trees
+above. Use Python 3.11 or newer for the manifest checks.
 
 ```sh
 cli="$AIRBENDER/target/release/cli"
 "$cli" trusted-params --bin "$GUEST/app.bin" --text "$GUEST/app.text" \
   --backend cpu --soundness-mode ethproofs-soundcalc --nevm-recursion-hash \
   --output .github/tests/fixtures/direct-5757.json
-python3 -IB .github/scripts/check_direct_cli.py "$AIRBENDER" "$PROFILE" "$cli"
+python3 -IB .github/scripts/check_direct_cli.py "$AIRBENDER" "$PROFILE" "$cli" \
+  "$ZKOS/zksync_os/reproduce/zksys-5757.toml" "$CORE/src/native/Cargo.toml"
 ```
 
-The check pins the profile, the exact trusted JSON digest and worker program
-hash. It does not prove a batch, test CUDA, or approve any release binary.
+The check compares the actual CLI source revision with Era, zkOS and Core.
+It also checks the recursive verifier directory, guest identifiers, trusted
+JSON digest and worker program hash. It does not prove a batch, test CUDA
+or approve a release binary.
 
 ## Approve a release
 

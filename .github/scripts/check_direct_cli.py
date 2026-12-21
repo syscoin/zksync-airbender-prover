@@ -8,10 +8,11 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILE_SHA256 = "f0fd462b7b34f013edd5ccdad4e7ad92728de6fb787be8e7627dbd97a83766e2"
+PROFILE_SHA256 = "701d60562c8984b1d8fc64fdfee965e5931d4ec7496267928ec83f77d272cff9"
 
 
 def checked_json(path, expected):
@@ -26,6 +27,8 @@ def main():
     parser.add_argument("airbender", type=Path)
     parser.add_argument("profile", type=Path)
     parser.add_argument("cli", type=Path)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("core", type=Path)
     args = parser.parse_args()
     profile = checked_json(args.profile, PROFILE_SHA256)
     revision = subprocess.check_output(
@@ -33,6 +36,41 @@ def main():
     ).strip()
     if revision != profile["airbender"]:
         raise SystemExit("Airbender checkout differs from the 5757 profile")
+
+    if subprocess.run(["git", "-C", args.airbender, "diff", "--quiet", "HEAD", "--"]).returncode:
+        raise SystemExit("Airbender checkout has uncommitted source changes")
+
+    # Keep the CLI and native reader on the same programs even for a host-only change.
+    manifest = tomllib.loads(args.manifest.read_text())
+    worker = manifest["worker"]
+    reader = tomllib.loads(args.core.read_text())["dependencies"]["full_statement_verifier"]
+    if worker["revision"] != revision or reader["rev"] != revision:
+        raise SystemExit("zkOS or Core selects a different Airbender revision")
+    if reader["git"] != "https://github.com/syscoin/zksync-airbender.git":
+        raise SystemExit("Unexpected Core verifier source")
+    tree = subprocess.check_output(
+        ["git", "-C", args.airbender, "rev-parse", "HEAD:tools/gkr_verifier/full_statement_verifiers"],
+        text=True,
+    ).strip()
+    if tree != worker["full_statement_verifiers_git_tree"]:
+        raise SystemExit("Airbender verifier programs differ from the zkOS manifest")
+    if (
+        manifest["l2_chain_id"] != profile["edge_chain_id"]
+        or manifest["settlement_chain_id"] != profile["settlement_chain_id"]
+        or manifest["da_scheme"] != profile["da_commitment_scheme"]
+        or "0x" + manifest["bootloader_marker_slot"] != profile["bootloader_marker_slot"]
+        or "0x" + manifest["bootloader_marker_value"] != profile["bootloader_marker"]
+        or manifest["guest_source"] != profile["os"]
+        or manifest["artifacts"]["app.bin"] != profile["guest_bin_sha256"]
+        or manifest["artifacts"]["app.text"] != profile["guest_text_sha256"]
+        or worker["proof_profile"] != profile["proof_profile"]
+        or worker["soundness_mode"] != profile["soundness_mode"]
+        or worker["unrolled_prefix_layers"] != profile["unrolled_prefix"]
+        or worker["trusted_params_sha256"] != profile["trusted_params_sha256"]
+        or "0x" + worker["program_hash"] != profile["worker_program_hash"]
+        or "0x" + worker["recursion_hash"] != profile["recursion_hash"]
+    ):
+        raise SystemExit("zkOS guest or worker identity differs from the Era profile")
 
     trusted = ROOT / ".github/tests/fixtures/direct-5757.json"
     params = checked_json(trusted, profile["trusted_params_sha256"])
