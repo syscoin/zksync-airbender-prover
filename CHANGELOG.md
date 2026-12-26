@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.9.3](https://github.com/syscoin/zksync-airbender-prover/compare/v0.9.2...v0.9.3) (2026-12-26)
+
+
+### Features
+
+* **benchmark:** compare isolated Compact64 PoW profiles ([cdfb89a](https://github.com/syscoin/zksync-airbender-prover/commit/cdfb89a536528ee72bf82e6ad0410e900fbd126e))
+* **benchmark:** measure full v33 GPU proof profiles ([466a334](https://github.com/syscoin/zksync-airbender-prover/commit/466a3348fef2c913de4b49926039153537a8144f))
+* **benchmark:** qualify four-way packed wrap22 profiles ([75694a5](https://github.com/syscoin/zksync-airbender-prover/commit/75694a51e84e68e63261db55e2f5aa8979bc2a68))
+* **prover:** run sealed direct v33 GKR jobs ([5cbea08](https://github.com/syscoin/zksync-airbender-prover/commit/5cbea084df621d2b49c3028f741a12d78db9bdc8))
+* **worker:** export and hash NC4 native proof sidecars ([5c9d7ae](https://github.com/syscoin/zksync-airbender-prover/commit/5c9d7ae295ed0fe86d269d96a9883bf252af4853))
+* **worker:** pick sealed v33 batches concurrently ([3aeca58](https://github.com/syscoin/zksync-airbender-prover/commit/3aeca5806d405096584e91388cdeef702599c1c7))
+* **worker:** publish verified NC1 sidecars from the concurrent picker ([bf7dfa3](https://github.com/syscoin/zksync-airbender-prover/commit/bf7dfa33ea690f525e99c05265bcc13831495458))
+
+
+### Bug Fixes
+
+* **benchmark:** bind each v33 run to its matching outer verifier ([1d93536](https://github.com/syscoin/zksync-airbender-prover/commit/1d93536f482935ca36bb3817e17c34384001bce7))
+* **deps:** update locked JSON and URL parsers ([4989773](https://github.com/syscoin/zksync-airbender-prover/commit/4989773690140927c25672ec9fc8d9f7f1cea258))
+* **worker:** bound streamed prover teardown after draining the queue ([9ffc09a](https://github.com/syscoin/zksync-airbender-prover/commit/9ffc09ac21a673e3e75d7f75628dbc1f69bf3391))
+* **worker:** match the live publisher qualification before claiming work ([c9c550a](https://github.com/syscoin/zksync-airbender-prover/commit/c9c550adedc48411c460add833fad4ddc08acaed))
+* **worker:** reap the prover before releasing an interrupted claim ([c114034](https://github.com/syscoin/zksync-airbender-prover/commit/c1140341a1702e2007ab636f72549dd626030947))
+* **worker:** reject mismatched Airbender binaries before proving ([cd0cae8](https://github.com/syscoin/zksync-airbender-prover/commit/cd0cae8e9933389f05db63ea5f232c1370809512))
+* **worker:** use the qualified zero-prefix recursion schedule ([1f02d85](https://github.com/syscoin/zksync-airbender-prover/commit/1f02d85c99cb7109bc817dd968bd7de18de83e7c))
+
+
+### Performance Improvements
+
+* **worker:** keep the direct prover warm across active queue scans ([b4e579e](https://github.com/syscoin/zksync-airbender-prover/commit/b4e579e67fa18c4feaf735010cde1e8529d359bb))
+* **worker:** reuse GPU setup within a sealed pickup scan ([7202de4](https://github.com/syscoin/zksync-airbender-prover/commit/7202de4aea070bef7f03f8975b0b7d73ceb6c66b))
+
 ## [0.9.2](https://github.com/syscoin/zksync-airbender-prover/compare/v0.9.1...v0.9.2) (2026-11-18)
 
 
