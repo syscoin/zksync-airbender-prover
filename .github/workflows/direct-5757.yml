@@ -1,0 +1,65 @@
+name: Direct 5757 CPU CLI
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/direct-5757.yml'
+      - '.github/scripts/check_direct_cli.py'
+      - '.github/tests/fixtures/direct-5757.json'
+      - 'docs/direct-v33-worker.md'
+      - 'scripts/prover-rental/*direct_v33*.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  direct-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Get the pinned Era profile
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: syscoin/era-contracts
+          ref: e0785a9148af2e7f76b1dd835e7d6b8cbb822741
+          path: era
+          sparse-checkout: tools/zksync-os-genesis-gen/qualification
+          persist-credentials: false
+      - name: Get the zkOS worker manifest
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: syscoin/zksync-os
+          ref: 8905efb89aaba2e79acbd879e2c0289d243e244d
+          path: zkos
+          sparse-checkout: zksync_os/reproduce
+          persist-credentials: false
+      - name: Get the Core native reader manifest
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: syscoin/syscoin
+          ref: cd72c22614a6b6af6f7e9314afbabd033549a77e
+          path: core
+          sparse-checkout: src/native
+          persist-credentials: false
+      - name: Get the direct CLI and verifier programs
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: syscoin/zksync-airbender
+          ref: a6a4b190a56c3df03c91d565a482c2224a26aabe
+          path: airbender
+          persist-credentials: false
+      - name: Build the portable CPU worker CLI
+        working-directory: airbender
+        run: |
+          rustup set profile minimal
+          cargo build --locked --release -p cli --bin cli --features embedded_fsv
+      - name: Check the registered profile and reject a different recursion identity
+        run: |
+          python3 -IB .github/scripts/check_direct_cli.py airbender \
+            era/tools/zksync-os-genesis-gen/qualification/5757-v33.2.json \
+            airbender/target/release/cli \
+            zkos/zksync_os/reproduce/zksys-5757.toml core/src/native/Cargo.toml
