@@ -12,7 +12,7 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILE_SHA256 = "701d60562c8984b1d8fc64fdfee965e5931d4ec7496267928ec83f77d272cff9"
+PROFILE_SHA256 = "22bf7b58304efd7804d64b040d6b53cd3b49e4eb0ee8e3b9a105e61ddf9f7e0e"
 
 
 def checked_json(path, expected):

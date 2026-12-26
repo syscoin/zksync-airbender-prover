@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: syscoin/era-contracts
-          ref: 0f16ce3e602b13c69a86c12a8edef85902f7d9b3
+          ref: e0785a9148af2e7f76b1dd835e7d6b8cbb822741
           path: era
           sparse-checkout: tools/zksync-os-genesis-gen/qualification
           persist-credentials: false
